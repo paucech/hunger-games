@@ -1,8 +1,8 @@
 // Interfaccia: schermate, cast, immagini, trasmissione, scheda tributo.
-import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=3';
-import { createGame, step, sponsor, queueHazard, queueFeast, aliveList, members, factionOf, zoneOf } from './engine.js?v=3';
-import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=3';
-import { commentary, HOSTS } from './commentary.js?v=3';
+import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=4';
+import { createGame, step, sponsor, queueHazard, queueFeast } from './engine.js?v=4';
+import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=4';
+import { commentary, HOSTS } from './commentary.js?v=4';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,7 +25,7 @@ let voiceOn = !!saved.voice;
 let mentorId = 0;
 let cast = loadCast();
 let selected = null; // card su cui incollare con Ctrl+V
-let game = null, map = null, revealing = null, auto = false, autoTimer = null, ticker = [];
+let game = null, map = null, auto = false, ticker = [], frames = [], cur = { p: 0, i: 0 }, lastP = -1;
 
 function loadCast() {
   try { const c = JSON.parse(localStorage.getItem('hg-cast')); if (Array.isArray(c) && c.length) return c.map(clean); } catch { /* cast corrotto: si riparte dal predefinito */ }
@@ -238,71 +238,138 @@ function startGame() {
   $('#sponsor-items').innerHTML = SPONSORS.map((s) => `<button data-sp="${s.key}" class="ghost">${s.icon} ${s.name}${mode === 'mentore' ? ` <small>${s.cost}</small>` : ''}</button>`).join('');
   $('#sponsor-msg').textContent = $('#gm-msg').textContent = '';
   ticker = [`Benvenuti agli Hunger Games: ${arena.name}`];
+  frames = [];
+  lastP = -1;
+  stopAuto();
   selectTab('feed');
   show('game');
-  next();
+  newFrame();
+  cur = { p: 0, i: startIndex(frames[0]) };
+  render(true);
 }
 const FX_ICON = { fog: '🌫️', fire: '🔥', water: '🌊', beasts: '🐺', storm: '⚡', cold: '❄️', poison: '☠️', quake: '🪨', blood: '🩸' };
 
-$('#next').addEventListener('click', () => { if (revealing) { revealing.skip = true; revealing.wake?.(); } else if (game.finished) showEnd(); else next(); });
-$('#auto').addEventListener('click', () => { auto ? stopAuto() : startAuto(); });
+/* ---------- Riproduzione: un fotogramma per fase, un passo per azione ---------- */
+// Istantanea dello stato: serve per tornare indietro senza svelare il futuro.
+function snap() {
+  return {
+    tributes: game.tributes.map((t) => ({
+      id: t.id, zone: t.zone, alive: t.alive, ally: t.ally, hurt: t.hurt, hunger: t.hunger, items: t.items.map((i) => ({ ...i })),
+      kills: t.kills, victims: [...t.victims], killedBy: t.killedBy, deathDay: t.deathDay, logLen: t.log.length,
+    })),
+    factions: game.factions.map((f) => ({ ...f })), day: game.day, budget: game.budget,
+  };
+}
+const vt = (sn, id) => ({ ...game.tributes[id], ...sn.tributes[id] }); // nome/foto fissi + stato dell'istantanea
+const snapMembers = (sn, fid) => sn.tributes.filter((t) => t.alive && t.ally === fid).map((t) => vt(sn, t.id));
+
+function newFrame() {
+  const before = snap();
+  const res = step(game);
+  frames.push({ res, before, after: snap(), comments: commentary(res, game), seen: false });
+}
+const lastIndex = (f) => f.res.lines.length - 1;
+const startIndex = (f) => (['reaping', 'fallen', 'end'].includes(f.res.phase) ? lastIndex(f) : Math.min(0, lastIndex(f)));
+const atEnd = () => cur.i >= lastIndex(frames[cur.p]);
+const atLive = () => cur.p === frames.length - 1;
+// Fino all'ultima azione i pannelli mostrano lo stato di inizio fase, così non anticipano chi morirà.
+const panelSnap = () => (atEnd() ? frames[cur.p].after : frames[cur.p].before);
+
+function forward() {
+  const f = frames[cur.p];
+  if (!atEnd()) { cur.i++; return render(true); }
+  if (!atLive()) { cur.p++; cur.i = startIndex(frames[cur.p]); return render(true); }
+  if (game.finished) return showEnd();
+  newFrame();
+  cur = { p: frames.length - 1, i: startIndex(frames[frames.length - 1]) };
+  render(true);
+  return f;
+}
+function back() {
+  stopAuto();
+  if (cur.i > startIndex(frames[cur.p])) cur.i--;
+  else if (cur.p > 0) { cur.p--; cur.i = lastIndex(frames[cur.p]); } else return;
+  render(false);
+}
+function jump(p) { stopAuto(); cur = { p, i: lastIndex(frames[p]) }; render(false); }
+
+function render(anim) {
+  const f = frames[cur.p], res = f.res;
+  if (cur.p !== lastP) {
+    const ph = $('.phase');
+    ph.classList.remove('anim'); void ph.offsetWidth; ph.classList.add('anim');
+    lastP = cur.p;
+  }
+  $('#phase-title').textContent = res.title;
+  $('#phase-sub').textContent = res.subtitle;
+  const shown = res.lines.slice(0, cur.i + 1);
+  const intro = res.subtitle && res.phase !== 'reaping' ? `<li class="intro">${esc(res.subtitle)}</li>` : '';
+  $('#lines').innerHTML = intro + shown.map((l, k) => {
+    const cls = [l.sponsor && 'sponsor', l.dead?.length && 'death', res.phase === 'fallen' && 'fallen', anim && k === shown.length - 1 && 'new'].filter(Boolean).join(' ');
+    return `<li class="${cls}"><span class="avs">${l.ids.slice(0, 4).map((id) => avatar({ ...game.tributes[id], alive: true })).join('')}</span><span>${names(l.text, l.ids)}</span></li>`;
+  }).join('');
+  const tab = $('#tab-feed');
+  tab.scrollTop = tab.scrollHeight;
+  $('#step-count').textContent = res.lines.length > 1 && !['reaping', 'fallen'].includes(res.phase) ? `${cur.i + 1}/${res.lines.length}` : '';
+
+  // Mappa: posizioni della fase, morti solo fino all'azione mostrata.
+  const dead = new Set(shown.flatMap((l) => l.dead || []));
+  // Al bagno di sangue sono tutti alla Cornucopia finché la fase non si chiude.
+  const pos = res.phase === 'bloodbath' && !atEnd() ? f.before : f.after;
+  map.update(pos.tributes.map((t) => ({ ...t, alive: f.before.tributes[t.id].alive && !dead.has(t.id) })), res.hazard);
+  if (anim && shown.length) map.pulse(shown[shown.length - 1].ids);
+  $('#hazard-banner').hidden = !res.hazard;
+  if (res.hazard) $('#hazard-banner').textContent = `${FX_ICON[res.hazard.fx] || '⚠️'} ${res.hazard.name}`;
+
+  renderSide(panelSnap());
+  syncButtons();
+  if (atEnd()) {
+    if (!f.seen) {
+      f.seen = true;
+      news(res);
+      if (res.phase === 'fallen' && res.lines.length) cannon();
+      comment(f.comments);
+    } else showComment(f.comments[f.comments.length - 1], false);
+  } else idleComment();
+  renderRecap();
+}
+
+const CONCLUDE = { reaping: 'Al gong! →', bloodbath: 'Concludi il bagno di sangue', day: 'Concludi il giorno', night: 'Concludi la notte', fallen: 'Avanti nella notte →' };
+function syncButtons() {
+  $('#auto').setAttribute('aria-pressed', auto); $('#auto').textContent = auto ? '⏸ Pausa' : '▶ Auto';
+  $('#voice').setAttribute('aria-pressed', voiceOn); $('#voice').textContent = voiceOn ? '🔊' : '🔇';
+  if (!game || !frames.length) return;
+  const phase = frames[cur.p].res.phase;
+  $('#prev').disabled = cur.p === 0 && cur.i <= startIndex(frames[0]);
+  $('#next').textContent = !atEnd() ? 'Avanti ▶' : atLive() && game.finished ? 'Risultati 🏆' : !atLive() ? 'Fase successiva →' : CONCLUDE[phase] || 'Avanti →';
+  $('#next').classList.toggle('conclude', atEnd());
+}
+
+$('#next').addEventListener('click', () => forward());
+$('#prev').addEventListener('click', back);
+$('#auto').addEventListener('click', () => (auto ? stopAuto() : startAuto()));
 $('#voice').addEventListener('click', () => {
   voiceOn = !voiceOn;
   if (!voiceOn) window.speechSynthesis?.cancel();
   save(); syncButtons();
 });
-function startAuto() { auto = true; syncButtons(); if (!revealing && !game.finished) next(); }
-function stopAuto() { auto = false; clearTimeout(autoTimer); syncButtons(); }
-function syncButtons() {
-  $('#auto').setAttribute('aria-pressed', auto); $('#auto').textContent = auto ? '⏸' : '▶';
-  $('#voice').setAttribute('aria-pressed', voiceOn); $('#voice').textContent = voiceOn ? '🔊' : '🔇';
-  $('#next').textContent = revealing ? 'Salta ⏭' : game?.finished ? 'Risultati →' : 'Avanti →';
-}
+document.addEventListener('keydown', (e) => {
+  if ($('#screen-game').hidden || $('#sheet').open || e.target.matches('input, select, textarea')) return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); forward(); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
+});
 
-async function next() {
-  clearTimeout(autoTimer);
-  commentRun++;
-  window.speechSynthesis?.cancel();
-  const res = step(game);
-  const ph = $('.phase');
-  ph.classList.remove('anim'); void ph.offsetWidth; ph.classList.add('anim');
-  $('#phase-title').textContent = res.title;
-  $('#phase-sub').textContent = res.subtitle;
-  $('#lines').innerHTML = '';
-  $('#commentator').hidden = true;
-  const dying = res.lines.flatMap((l) => l.dead || []);
-  map.update(res.hazard, { keepAlive: dying });
-  $('#hazard-banner').hidden = !res.hazard;
-  if (res.hazard) $('#hazard-banner').textContent = `${FX_ICON[res.hazard.fx] || '⚠️'} ${res.hazard.name}`;
-  if (res.phase === 'fallen' && res.lines.length) cannon();
-  news(res);
-
-  // Gli eventi entrano uno alla volta; "Salta" li mostra tutti.
-  revealing = { skip: false };
-  syncButtons();
-  const delay = res.phase === 'reaping' ? 40 : auto ? 1100 : 650;
-  if (res.subtitle && res.phase !== 'reaping') addLine(`<li class="intro">${esc(res.subtitle)}</li>`);
-  for (const l of res.lines) {
-    const cls = [l.sponsor && 'sponsor', l.dead?.length && 'death', res.phase === 'fallen' && 'fallen'].filter(Boolean).join(' ');
-    addLine(`<li class="${cls}"><span class="avs">${l.ids.slice(0, 4).map((id) => avatar(res.phase === 'fallen' ? { ...game.tributes[id], alive: true } : game.tributes[id])).join('')}</span><span>${names(l.text, l.ids)}</span></li>`);
-    map.pulse(l.ids);
-    if (l.dead?.length) map.kill(l.dead);
-    if (!revealing.skip) await new Promise((r) => { revealing.wake = r; setTimeout(r, delay); });
+// Riproduzione automatica: scorre le azioni; a fine fase aspetta il commento e poi conclude.
+let autoRun = 0;
+function startAuto() { auto = true; syncButtons(); autoLoop(++autoRun); }
+function stopAuto() { auto = false; autoRun++; syncButtons(); }
+async function autoLoop(run) {
+  while (run === autoRun && !$('#screen-game').hidden) {
+    if (atEnd()) { await commentDone; await sleep(900); } else await sleep(1300);
+    if (run !== autoRun) return;
+    if (atEnd() && atLive() && game.finished) return stopAuto();
+    forward();
   }
-  map.update(res.hazard);
-  revealing = null;
-  syncButtons();
-  renderSide();
-  await comment(commentary(res, game));
-  if (auto && !game.finished) autoTimer = setTimeout(() => { if (auto && !revealing) next(); }, 1200);
-  if (game.finished) stopAuto();
-}
-
-function addLine(html) {
-  const ul = $('#lines');
-  ul.insertAdjacentHTML('beforeend', html);
-  const tab = $('#tab-feed');
-  tab.scrollTop = tab.scrollHeight;
 }
 
 function cannon() {
@@ -326,6 +393,31 @@ function news(res) {
   $('#ticker-track').innerHTML = [...ticker].reverse().map((t) => `<span>${esc(t)}</span>`).join('');
 }
 
+/* ---------- Riepilogo dei giorni ---------- */
+function renderRecap() {
+  const seen = frames.filter((f, p) => p <= cur.p || f.seen);
+  const blocks = [];
+  seen.forEach((f, p) => {
+    const { res } = f;
+    if (res.phase === 'reaping' || res.phase === 'end') return;
+    const deaths = res.lines.flatMap((l) => l.dead || []);
+    const allies = res.hl.filter((h) => h.type === 'ally' && h.fid).length;
+    const chips = [
+      res.hazard && `<span class="warn">${FX_ICON[res.hazard.fx] || '⚠️'} ${esc(res.hazard.name)}</span>`,
+      res.hl.some((h) => h.type === 'feast') && '<span class="warn">🍽️ Banchetto</span>',
+      res.hl.some((h) => h.type === 'betray') && '<span class="bad">🗡️ Tradimento</span>',
+      allies && res.phase !== 'bloodbath' && `<span class="ok">⚑ ${allies} ${allies === 1 ? 'alleanza' : 'alleanze'}</span>`,
+      res.phase !== 'fallen' && `<span>${res.lines.length} azioni</span>`,
+    ].filter(Boolean).join('');
+    if (res.phase === 'fallen') return;
+    blocks.push(`<button class="recap ${p === cur.p ? 'on' : ''}" data-frame="${p}">
+      <b>${esc(res.title)}</b><span class="chips">${chips}</span>
+      <span class="rdeaths">${deaths.length ? deaths.map((d) => `${avatar({ ...game.tributes[d], alive: false }, 'small')}`).join('') + ` <small>${deaths.length} ${deaths.length === 1 ? 'caduto' : 'caduti'}</small>` : '<small>Nessun caduto</small>'}</span></button>`);
+  });
+  $('#recap').innerHTML = blocks.reverse().join('') || '<p class="hint">Il riepilogo comparirà dopo il bagno di sangue.</p>';
+}
+$('#recap').addEventListener('click', (e) => { const b = e.target.closest('[data-frame]'); if (b) { jump(+b.dataset.frame); selectTab('feed'); } });
+
 /* ---------- Commentatore ---------- */
 let voices = [];
 const loadVoices = () => { voices = (window.speechSynthesis?.getVoices() || []).filter((v) => v.lang?.toLowerCase().startsWith('it')); };
@@ -346,28 +438,43 @@ function speak(text, host) {
   });
 }
 
-let commentRun = 0;
-async function comment(list) {
+function showComment(c, typing) {
   const box = $('#commentator');
-  const run = ++commentRun; // un nuovo turno interrompe il commento precedente
+  if (!c) return idleComment();
+  const host = HOSTS[c.who];
+  box.className = `commentator ${c.who}${typing ? '' : ' done'}`;
+  $('#host-av').textContent = host.short;
+  $('#host-av').style.background = host.color;
+  $('#host-name').textContent = host.name;
+  $('#host-text').textContent = typing ? '' : c.text;
+}
+function idleComment() {
+  commentRun++;
   window.speechSynthesis?.cancel();
-  for (const c of list) {
-    if (run !== commentRun || $('#screen-game').hidden) return;
-    const host = HOSTS[c.who];
-    box.hidden = false;
-    box.className = `commentator ${c.who}`;
-    void box.offsetWidth;
-    $('#host-av').textContent = host.short;
-    $('#host-av').style.background = host.color;
-    $('#host-name').textContent = host.name;
-    const p = $('#host-text');
-    p.textContent = '';
-    const voice = speak(c.text, host);
-    for (let i = 0; i <= c.text.length && run === commentRun; i += 2) { p.textContent = c.text.slice(0, i); await sleep(18); }
-    p.textContent = c.text;
-    box.classList.add('done');
-    await Promise.all([voice, sleep(voiceOn ? 300 : 1600)]);
-  }
+  $('#commentator').className = 'commentator idle';
+  $('#host-av').textContent = '🎙️';
+  $('#host-av').style.background = '#2a2620';
+  $('#host-name').textContent = 'Studio di Capitol City';
+  $('#host-text').textContent = 'Caesar e Claudius commenteranno alla fine del turno.';
+}
+
+let commentRun = 0, commentDone = Promise.resolve();
+function comment(list) {
+  const run = ++commentRun; // una nuova fase interrompe il commento precedente
+  window.speechSynthesis?.cancel();
+  commentDone = (async () => {
+    for (const c of list) {
+      if (run !== commentRun || $('#screen-game').hidden) return;
+      showComment(c, true);
+      const box = $('#commentator'), p = $('#host-text');
+      void box.offsetWidth;
+      const voice = speak(c.text, HOSTS[c.who]);
+      for (let i = 0; i <= c.text.length && run === commentRun; i += 2) { p.textContent = c.text.slice(0, i); await sleep(18); }
+      p.textContent = c.text;
+      box.classList.add('done');
+      await Promise.all([voice, sleep(voiceOn ? 300 : 1400)]);
+    }
+  })();
 }
 
 /* ---------- Pannelli ---------- */
@@ -379,19 +486,20 @@ function selectTab(name) {
 
 const hungerText = (h) => (h <= 1 ? ['Sazio', 'ok'] : h <= 2 ? ['Affamato', 'warn'] : ['Allo stremo', 'bad']);
 
-function renderSide() {
-  const alive = aliveList(game);
-  $('#alive-count').textContent = `${alive.length}/${game.tributes.length} in vita`;
+function renderSide(sn) {
+  const all = sn.tributes.map((t) => vt(sn, t.id));
+  const alive = all.filter((t) => t.alive);
+  $('#alive-count').textContent = `${alive.length}/${all.length} in vita`;
   $('#budget').textContent = mode === 'mentore' ? `Budget: ${game.budget} 🪙` : 'Sponsor illimitati';
-  const targets = mode === 'mentore' ? alive.filter((t) => t.id === game.mentorId) : alive;
-  const cur = $('#sponsor-target').value;
-  $('#sponsor-target').innerHTML = targets.map((t) => `<option value="${t.id}" ${String(t.id) === cur ? 'selected' : ''}>${esc(t.name)} (D${t.district})</option>`).join('')
+  const targets = (mode === 'mentore' ? alive.filter((t) => t.id === game.mentorId) : alive).filter((t) => game.tributes[t.id].alive);
+  const curT = $('#sponsor-target').value;
+  $('#sponsor-target').innerHTML = targets.map((t) => `<option value="${t.id}" ${String(t.id) === curT ? 'selected' : ''}>${esc(t.name)} (D${t.district})</option>`).join('')
     || '<option value="">Nessuno da sponsorizzare</option>';
-  $('#roster').innerHTML = [...game.tributes].sort((a, b) => b.alive - a.alive || a.district - b.district).map((t) => `
+  $('#roster').innerHTML = [...all].sort((a, b) => b.alive - a.alive || a.district - b.district).map((t) => `
     <button class="rcard ${t.alive ? '' : 'out'}" data-id="${t.id}">${avatar(t, 'small')}
       <span class="who"><b>${esc(t.name)}</b><small>D${t.district} · ${t.alive ? `${t.hurt ? '🩸 ' : ''}${t.items.map((i) => ICONS[i.cat]).join('')}${t.kills ? ` ⚔${t.kills}` : ''}` : `† ${dayName(t.deathDay)}`}</small>
       ${t.alive ? `<span class="fbar"><i style="width:${Math.max(8, 100 - t.hunger * 25)}%;background:${t.hunger >= 3 ? 'var(--red)' : t.hunger >= 2 ? 'var(--gold)' : 'var(--green)'}"></i></span>` : ''}</span></button>`).join('');
-  const facs = game.factions.map((f) => ({ f, m: members(game, f.id) })).filter((x) => x.m.length);
+  const facs = sn.factions.map((f) => ({ f, m: snapMembers(sn, f.id) })).filter((x) => x.m.length);
   const solos = alive.filter((t) => !t.ally);
   $('#factions').innerHTML = (facs.length ? facs.map(({ f, m }) => `<div class="faction" style="--fc:${fcolor(f.id)}"><h4>${esc(f.name)} <small>${m.length} membri · dal ${f.day ? `giorno ${f.day}` : 'bagno di sangue'}</small></h4>
       <div class="mem">${m.map((t) => `<button data-id="${t.id}">${avatar(t, 'small')} ${esc(t.name)}</button>`).join('')}</div></div>`).join('') : '<p class="hint">Nessuna alleanza attiva.</p>')
@@ -404,11 +512,14 @@ document.addEventListener('click', (e) => {
   if (el && game && (el.closest('.side') || el.closest('.sheet') || el.closest('.awards'))) openSheet(+el.dataset.id);
 });
 
+let sheetId = null;
 function openSheet(id) {
-  const t = game.tributes[id];
-  const f = factionOf(game, t);
+  // A fine partita la scheda mostra lo stato finale; durante la trasmissione, quello del momento rivisto.
+  const sn = $('#screen-game').hidden ? snap() : panelSnap();
+  const t = vt(sn, id);
+  const f = sn.factions.find((x) => x.id === t.ally);
   const [hTxt, hCls] = hungerText(t.hunger);
-  const allies = f ? members(game, f.id).filter((m) => m.id !== id) : [];
+  const allies = f ? snapMembers(sn, f.id).filter((m) => m.id !== id) : [];
   const killers = (t.killedBy || []).map((k) => game.tributes[k].name);
   const chips = [
     t.alive ? '<span class="ok">● In vita</span>' : `<span class="bad">† Caduto ${t.deathDay ? 'il giorno ' + t.deathDay : 'al bagno di sangue'}${killers.length ? ` · ucciso da ${esc(killers.join(' e '))}` : ''}</span>`,
@@ -417,30 +528,30 @@ function openSheet(id) {
     t.alive && (f ? `<span style="color:${fcolor(f.id)}">⚑ ${esc(f.name)}</span>` : '<span>Solitario</span>'),
     mode === 'mentore' && id === game.mentorId && '<span class="warn">🎖️ Il tuo tributo</span>',
   ].filter(Boolean).join('');
-  const days = t.alive ? game.day : t.deathDay;
+  const days = t.alive ? sn.day : t.deathDay;
+  const canSponsor = game.tributes[id].alive && !game.finished && (mode !== 'mentore' || id === game.mentorId);
   $('#sheet-body').innerHTML = `
     <div class="sheet-head" style="--dc:${dcolor(t.district)}">${avatar(t)}<div><h3>${esc(t.name)}</h3>
-      <p>Distretto ${t.district}${t.alive ? ` · 📍 ${esc(zoneOf(game, t).name)}` : ''}</p><div class="chips">${chips}</div></div></div>
+      <p>Distretto ${t.district}${t.alive ? ` · 📍 ${esc(game.arena.zones[t.zone].name)}` : ''}</p><div class="chips">${chips}</div></div></div>
     <div class="sheet-body">
       <div class="stats"><div><b>${t.kills}</b><small>uccisioni</small></div><div><b>${days}</b><small>giorni nell'arena</small></div><div><b>${t.items.length}</b><small>oggetti</small></div></div>
       <h4>Inventario</h4><div class="inv">${t.items.length ? t.items.map((i) => `<span>${ICONS[i.cat]} ${esc(i.name)}</span>`).join('') : '<span class="hint">Vuoto</span>'}</div>
       ${t.alive ? `<h4>Alleati</h4><div class="inv">${allies.length ? allies.map((a) => `<span class="linkname" data-id="${a.id}">${esc(a.name)}</span>`).join('') : '<span class="hint">Nessuno: combatte da solo</span>'}</div>` : ''}
       ${t.victims.length ? `<h4>Vittime</h4><div class="inv">${t.victims.map((v) => `<span class="linkname" data-id="${v}">† ${esc(game.tributes[v].name)}</span>`).join('')}</div>` : ''}
-      ${t.alive && !game.finished && (mode !== 'mentore' || id === game.mentorId) ? `<h4>Sponsor</h4><div class="items">${SPONSORS.map((s) => `<button class="ghost" data-quick="${s.key}">${s.icon} ${s.name}${mode === 'mentore' ? ` <small>${s.cost}</small>` : ''}</button>`).join('')}</div><p class="msg" id="quick-msg"></p>` : ''}
-      <h4>Cronologia</h4><ul class="history">${t.log.map((l) => `<li><small>${esc(l.label)}</small>${names(l.text, l.ids)}</li>`).join('') || '<li>Nessun evento ancora.</li>'}</ul>
+      ${canSponsor ? `<h4>Sponsor</h4><div class="items">${SPONSORS.map((s) => `<button class="ghost" data-quick="${s.key}">${s.icon} ${s.name}${mode === 'mentore' ? ` <small>${s.cost}</small>` : ''}</button>`).join('')}</div><p class="msg" id="quick-msg"></p>` : ''}
+      <h4>Cronologia</h4><ul class="history">${game.tributes[id].log.slice(0, t.logLen).map((l) => `<li><small>${esc(l.label)}</small>${names(l.text, l.ids)}</li>`).join('') || '<li>Nessun evento ancora.</li>'}</ul>
     </div>`;
-  $('#sheet').dataset.id = id;
+  sheetId = id;
   if (!$('#sheet').open) $('#sheet').showModal();
 }
-$('#sheet-close').addEventListener('click', () => $('#sheet').close());
+$('#sheet-close').addEventListener('click', (e) => { e.stopPropagation(); $('#sheet').close(); });
 $('#sheet').addEventListener('click', (e) => {
   if (e.target === $('#sheet')) $('#sheet').close(); // clic fuori dalla scheda
   const q = e.target.closest('[data-quick]');
   if (q) {
-    const id = +$('#sheet').dataset.id;
-    const err = sponsor(game, id, q.dataset.quick);
+    const err = sponsor(game, sheetId, q.dataset.quick);
     $('#quick-msg').textContent = err || 'Inviato! Arriverà al prossimo turno.';
-    renderSide();
+    renderSide(panelSnap());
   }
 });
 
@@ -450,7 +561,7 @@ $('#sponsor-items').addEventListener('click', (e) => {
   const id = parseInt($('#sponsor-target').value, 10);
   const err = Number.isNaN(id) ? 'Scegli un tributo.' : sponsor(game, id, b.dataset.sp);
   $('#sponsor-msg').textContent = err || `Inviato! Il paracadute arriverà a ${game.tributes[id].name} al prossimo turno.`;
-  renderSide();
+  renderSide(panelSnap());
 });
 $('#gm-hazards').addEventListener('click', (e) => {
   const b = e.target.closest('[data-h]');

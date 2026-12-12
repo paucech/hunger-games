@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@400;500;700&display=swap">
   <!-- ?v=N: aumentarlo a ogni pubblicazione, anche negli import dei file js/, così il browser non mescola file vecchi e nuovi -->
-  <link rel="stylesheet" href="css/style.css?v=3">
+  <link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
   <div class="embers" aria-hidden="true"></div>
@@ -61,30 +61,37 @@
         <div class="phase"><h2 id="phase-title"></h2><p id="phase-sub"></p></div>
         <span id="alive-count" class="chip"></span>
         <button id="voice" class="icon ghost" title="Voce del commentatore" aria-pressed="false">🔇</button>
-        <button id="auto" class="icon ghost" title="Riproduzione automatica" aria-pressed="false">▶</button>
+        <button id="auto" class="ghost" title="Riproduzione automatica" aria-pressed="false">▶ Auto</button>
       </div>
       <div class="stage">
         <div class="screenwrap">
           <div id="map" class="map"></div>
           <div id="hazard-banner" class="hazard-banner" hidden></div>
-          <div id="commentator" class="commentator" hidden>
-            <span class="host-av" id="host-av"></span>
-            <div><b id="host-name"></b><p id="host-text"></p></div>
+          <div class="comment-slot">
+            <div id="commentator" class="commentator idle">
+              <span class="host-av" id="host-av"></span>
+              <div><b id="host-name"></b><p id="host-text"></p></div>
+            </div>
           </div>
           <div class="controls">
             <button id="quit" class="ghost">Abbandona</button>
-            <button id="next" class="big glow">Avanti →</button>
+            <span class="spacer"></span>
+            <span id="step-count" class="chip" title="Azione mostrata / azioni della fase"></span>
+            <button id="prev" class="ghost" title="Azione precedente (←)">◀ Indietro</button>
+            <button id="next" class="big glow" title="Azione successiva (→)">Avanti ▶</button>
           </div>
         </div>
         <aside class="side">
           <nav class="tabs" role="tablist">
             <button role="tab" data-tab="feed" aria-selected="true">Cronaca</button>
+            <button role="tab" data-tab="recap">Riepilogo</button>
             <button role="tab" data-tab="roster">Tributi</button>
             <button role="tab" data-tab="factions">Fazioni</button>
             <button role="tab" data-tab="sponsor">Sponsor</button>
             <button role="tab" data-tab="gm" id="tab-gm" hidden>Strateghi</button>
           </nav>
           <div class="tab" id="tab-feed"><ul id="lines" class="lines"></ul></div>
+          <div class="tab" id="tab-recap" hidden><div id="recap" class="recaps"></div></div>
           <div class="tab" id="tab-roster" hidden><div id="roster" class="roster"></div></div>
           <div class="tab" id="tab-factions" hidden><div id="factions"></div></div>
           <div class="tab" id="tab-sponsor" hidden>
@@ -120,6 +127,6 @@
   <dialog id="sheet" class="sheet"><div id="sheet-body"></div><button class="close ghost" id="sheet-close" aria-label="Chiudi">✕</button></dialog>
 
   <footer>Simulatore amatoriale ispirato all'universo di Suzanne Collins. Nessuna affiliazione con autori o editori.</footer>
-  <script type="module" src="js/app.js?v=3"></script>
+  <script type="module" src="js/app.js?v=4"></script>
 </body>
 </html>

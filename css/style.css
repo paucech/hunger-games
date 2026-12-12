@@ -136,7 +136,7 @@ kbd { border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 4
 .screenwrap { position: relative; border-right: 1px solid var(--line); }
 .map { position: relative; overflow: hidden; }
 .map svg { display: block; width: 100%; height: auto; }
-.controls { display: flex; justify-content: space-between; gap: .6rem; padding: .7rem .9rem; border-top: 1px solid var(--line); background: #110e0b; }
+.controls { display: flex; align-items: center; gap: .6rem; padding: .7rem .9rem; border-top: 1px solid var(--line); background: #110e0b; }
 
 /* Mappa */
 .zone { stroke: #0006; stroke-width: 2; }
@@ -176,9 +176,14 @@ kbd { border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 4
 @keyframes alarm { 50% { box-shadow: 0 0 6px #b3261e44; } }
 
 /* Commentatore (sottopancia TV) */
-.commentator { position: absolute; left: 14px; right: 14px; bottom: 74px; display: flex; gap: .8rem; align-items: center; max-width: 680px;
+.comment-slot { padding: .6rem .9rem; border-top: 1px solid var(--line); background: #0d0b09; min-height: 84px; }
+.commentator { display: flex; gap: .8rem; align-items: center; min-height: 62px;
   background: linear-gradient(90deg, rgba(10, 18, 40, .94), rgba(16, 28, 60, .88)); border-left: 4px solid var(--blue); border-radius: 10px;
   padding: .6rem .9rem; box-shadow: var(--shadow); backdrop-filter: blur(4px); animation: lowerthird .5s cubic-bezier(.2, .8, .2, 1); }
+.commentator.idle { background: #15120e; border-left-color: var(--line2); box-shadow: none; animation: none; color: var(--muted); }
+.commentator.idle b { color: var(--muted); }
+.commentator.idle p { font-style: italic; font-size: .88rem; }
+.commentator.idle p::after { content: ''; }
 .commentator.claudius { border-left-color: var(--gold); background: linear-gradient(90deg, rgba(40, 28, 8, .94), rgba(60, 42, 12, .88)); }
 @keyframes lowerthird { from { opacity: 0; transform: translateX(-30px); } }
 .host-av { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font: 700 1rem var(--title); color: #fff; flex: none; box-shadow: 0 0 0 2px #fff3; }
@@ -196,8 +201,8 @@ kbd { border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 4
 .tabs button[aria-selected="true"] { color: var(--gold2); border-bottom-color: var(--gold); }
 .tab { padding: .8rem; overflow-y: auto; flex: 1; animation: enter .3s; }
 .lines { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .5rem; }
-.lines li { display: flex; gap: .7rem; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: .55rem .7rem;
-  animation: linein .45s cubic-bezier(.2, .8, .2, 1) both; font-size: .92rem; }
+.lines li { display: flex; gap: .7rem; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: .55rem .7rem; font-size: .92rem; }
+.lines li.new { animation: linein .45s cubic-bezier(.2, .8, .2, 1) both; box-shadow: 0 0 0 1px var(--gold); }
 @keyframes linein { from { opacity: 0; transform: translateX(24px) scale(.98); } }
 .lines li.sponsor { border-color: #9fb3c8; background: linear-gradient(90deg, #1e2733, var(--panel)); }
 .lines li.death { border-color: #6d1f1a; background: linear-gradient(90deg, #2a1210, var(--panel)); }
@@ -234,7 +239,7 @@ kbd { border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 4
 /* Nastro dei caduti e delle notizie */
 .ticker { background: #b3261e; color: #fff; overflow: hidden; border-radius: 0 0 var(--r) var(--r); white-space: nowrap; font-size: .85rem; position: relative; }
 .ticker::before { content: 'ULTIM\'ORA'; position: absolute; left: 0; top: 0; bottom: 0; background: #6d0f0f; padding: .4rem .8rem; font-weight: 700; letter-spacing: .1em; z-index: 1; }
-.ticker-track { display: inline-block; padding: .4rem 0 .4rem 100%; animation: ticker 40s linear infinite; }
+.ticker-track { display: inline-block; padding: .4rem 0 .4rem 8.5rem; animation: ticker 45s linear infinite; }
 .ticker-track span { margin-right: 2.5rem; }
 @keyframes ticker { to { transform: translateX(-100%); } }
 
@@ -292,5 +297,21 @@ kbd { border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 4
 .cannon { position: fixed; inset: 0; background: #fff; pointer-events: none; z-index: 40; animation: boom .6s ease-out forwards; }
 @keyframes boom { from { opacity: .35; } to { opacity: 0; } }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+button.conclude { background: linear-gradient(180deg, #ffe9a8, var(--gold2) 50%, var(--gold)); }
+.recap { display: flex; flex-direction: column; align-items: stretch; gap: .35rem; width: 100%; text-align: left; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 10px; padding: .6rem .7rem; margin-bottom: .5rem; font-weight: 400; }
+.recap:hover { border-color: var(--gold); filter: none; }
+.recap.on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+.recap b { font-family: var(--title); color: var(--gold2); letter-spacing: .04em; }
+.recap .chips { margin: 0; }
+.rdeaths { display: flex; align-items: center; gap: .2rem; flex-wrap: wrap; }
+.rdeaths small { color: var(--muted); margin-left: .3rem; }
+
+/* Chi chiede meno movimento: niente oggetti che si spostano, ma i contenuti restano tutti visibili. */
+@media (prefers-reduced-motion: reduce) {
+  .embers, .confetti, .cannon { display: none; }
+  .ticker-track { animation: none; padding-left: 8.5rem; }
+  .tok { transition-duration: .2s; }
+  .fx, .fx-fire, .fx-quake, .fx-storm, .forcefield, .top h1, button.glow, .winner .crown { animation: none; }
+}
 @media (max-width: 600px) { .roster { grid-template-columns: 1fr; } .districts { grid-template-columns: 1fr; } .commentator { bottom: 64px; font-size: .85rem; } }

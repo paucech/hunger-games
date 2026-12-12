@@ -1,5 +1,5 @@
 // Mappa SVG dell'arena: terreno disegnato dalle zone, pericoli animati, segnalini dei tributi.
-import { DISTRICT_COLORS } from './data.js?v=3';
+import { DISTRICT_COLORS } from './data.js?v=4';
 
 const NS = 'http://www.w3.org/2000/svg';
 const W = 1000, H = 650, TOK = 17;
@@ -107,11 +107,12 @@ export function mountMap(el, s, onPick) {
     toks.set(t.id, g);
   }
 
-  function update(hazard, { keepAlive = [] } = {}) {
+  // tribs: [{id, zone, alive, ally}] dello stato da mostrare (può essere un momento passato).
+  function update(tribs, hazard) {
     // Gruppi per zona, alleati vicini tra loro.
     const byZone = new Map();
-    for (const t of s.tributes) {
-      if (!t.alive && !keepAlive.includes(t.id)) continue;
+    for (const t of tribs) {
+      if (!t.alive) continue;
       if (!byZone.has(t.zone)) byZone.set(t.zone, []);
       byZone.get(t.zone).push(t);
     }
@@ -128,11 +129,10 @@ export function mountMap(el, s, onPick) {
         g.querySelector('.ring').setAttribute('stroke', t.ally ? FACTION_COLORS[(t.ally - 1) % FACTION_COLORS.length] : 'transparent');
       });
     }
-    for (const t of s.tributes) toks.get(t.id).classList.toggle('dead', !t.alive && !keepAlive.includes(t.id));
+    for (const t of tribs) toks.get(t.id).classList.toggle('dead', !t.alive);
     fx.innerHTML = hazard ? hazard.zones.map((zid) => `<path class="fx fx-${hazard.fx}" d="${zonePath(s.arena, s.arena.zones[zid])}" filter="url(#fxnoise-g)"/>`).join('') : '';
   }
-  const kill = (ids) => ids.forEach((id) => toks.get(id)?.classList.add('dead'));
   const pulse = (ids) => ids.forEach((id) => { const g = toks.get(id); if (!g) return; g.classList.remove('hl'); void g.getBBox(); g.classList.add('hl'); });
   const mark = (id) => toks.forEach((g, k) => g.classList.toggle('mine', k === id));
-  return { update, kill, pulse, mark };
+  return { update, pulse, mark };
 }
