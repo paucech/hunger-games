@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hunger Games — Simulatore</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Hunger Games <span>Simulatore</span></h1>
+    <p class="motto">Che la fortuna sia sempre a vostro favore.</p>
+  </header>
+
+  <main>
+    <!-- 1. Modalità -->
+    <section id="screen-mode" class="screen">
+      <h2>Scegli la modalità</h2>
+      <div class="cards" id="modes"></div>
+    </section>
+
+    <!-- 2. Tributi e arena -->
+    <section id="screen-setup" class="screen" hidden>
+      <div class="bar">
+        <button data-go="mode" class="ghost">← Modalità</button>
+        <label>Cast predefinito
+          <select id="preset"></select>
+        </label>
+        <button id="load-preset">Carica</button>
+        <button id="add-tribute" class="ghost">+ Tributo</button>
+        <button id="export" class="ghost">Esporta cast</button>
+        <label class="ghost button">Importa cast<input type="file" id="import" accept=".json" hidden></label>
+      </div>
+      <p class="hint"><b>Immagini:</b> clicca sulla foto per scegliere un file, trascinaci sopra un'immagine, oppure copia un'immagine, passa il mouse sulla foto e premi <kbd>Ctrl</kbd>+<kbd>V</kbd>. Tasto destro sulla foto: usa un link o rimuovi.</p>
+      <div id="tributes" class="tributes"></div>
+
+      <h2>Arena</h2>
+      <div class="cards" id="arenas"></div>
+
+      <div id="mentor-pick" hidden>
+        <h2>Il tuo tributo</h2>
+        <select id="mentor-select"></select>
+      </div>
+      <div class="bar end"><button id="start" class="big">Inizia i Giochi</button></div>
+    </section>
+
+    <!-- 3. Partita -->
+    <section id="screen-game" class="screen" hidden>
+      <div class="game">
+        <div class="feed">
+          <h2 id="phase-title"></h2>
+          <p id="phase-sub" class="sub"></p>
+          <ul id="lines" class="lines"></ul>
+          <div class="bar end">
+            <button id="quit" class="ghost">Abbandona</button>
+            <button id="next" class="big">Avanti →</button>
+          </div>
+        </div>
+        <aside class="side">
+          <div id="panel-sponsor" class="panel">
+            <h3>Sponsor <span id="budget"></span></h3>
+            <select id="sponsor-target"></select>
+            <div id="sponsor-items" class="items"></div>
+            <p id="sponsor-msg" class="msg"></p>
+          </div>
+          <div id="panel-gm" class="panel" hidden>
+            <h3>Sala degli Strateghi</h3>
+            <div id="gm-hazards" class="items"></div>
+            <button id="gm-feast">Indici il banchetto</button>
+            <p id="gm-msg" class="msg"></p>
+          </div>
+          <div class="panel">
+            <h3>Tributi <span id="alive-count"></span></h3>
+            <ul id="roster" class="roster"></ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 4. Fine -->
+    <section id="screen-end" class="screen" hidden>
+      <div id="winner" class="winner"></div>
+      <h2>Classifica</h2>
+      <table class="ranking"><thead><tr><th>#</th><th>Tributo</th><th>Distretto</th><th>Uccisioni</th><th>Ucciso da</th><th>Giorno</th></tr></thead><tbody id="ranking"></tbody></table>
+      <div class="bar end">
+        <button data-go="setup" class="ghost">Cambia tributi</button>
+        <button id="replay" class="big">Rigioca</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>Simulatore amatoriale ispirato all'universo di Suzanne Collins. Nessuna affiliazione con autori o editori.</footer>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

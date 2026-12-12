@@ -1,0 +1,102 @@
+// Eventi. Segnaposto: {0} {1}... = nomi, {a0} = o/a secondo il genere, {w0} = arma del tributo 0, {g0} = oggetto ricevuto.
+// Opzioni: n = numero tributi, k = assassini, d = morti, w = il tributo 0 deve avere un'arma,
+// give = [[indice, categoria, nome?]], hurt = ferisce, wt = peso.
+const E = (t, o = {}) => ({ t, n: 1, k: [], d: [], wt: 1, ...o });
+
+export const BLOODBATH = [
+  E('{0} corre via dalla Cornucopia senza voltarsi.', { wt: 3 }),
+  E('{0} afferra uno zaino e fugge verso il riparo più vicino.', { give: [[0, 'cibo']], wt: 3 }),
+  E('{0} raccoglie {g0} dalla Cornucopia.', { give: [[0, 'arma']], wt: 3 }),
+  E('{0} trova una borraccia piena tra i rifornimenti.', { give: [[0, 'acqua']], wt: 2 }),
+  E('{0} prende un kit medico e scappa.', { give: [[0, 'medicina']] }),
+  E('{0} trova un sacco a pelo e una corda.', { give: [[0, 'kit']] }),
+  E('{0} si nasconde dietro un cassone e aspetta che il caos finisca.', { wt: 2 }),
+  E('{0} resta immobile sulla piattaforma troppo a lungo e viene travolt{a0}.', { hurt: [0] }),
+  E('{0} scende dalla piattaforma prima del gong e salta in aria.', { d: [0], wt: 0.3 }),
+  E('{0} e {1} si contendono uno zaino; {1} ha la meglio e se lo porta via.', { n: 2, give: [[1, 'cibo']], wt: 2 }),
+  E('{0} aiuta {1} a fuggire dalla mischia.', { n: 2 }),
+  E('{0}, {1} e {2} formano un\'alleanza attorno alla Cornucopia.', { n: 3 }),
+  E('{0} afferra {g0} e uccide {1}.', { n: 2, give: [[0, 'arma']], k: [0], d: [1], wt: 3 }),
+  E('{0} spezza il collo a {1}.', { n: 2, k: [0], d: [1], wt: 1.5 }),
+  E('{0} colpisce {1} alla testa con uno zaino pesante, uccidendol{a1}.', { n: 2, k: [0], d: [1] }),
+  E('{0} pugnala {1} alla schiena mentre fugge.', { n: 2, give: [[0, 'arma', 'un coltello']], k: [0], d: [1], wt: 2 }),
+  E('{0} lancia un coltello che colpisce {1} in pieno petto.', { n: 2, give: [[0, 'arma', 'coltelli da lancio']], k: [0], d: [1], wt: 1.5 }),
+  E('{0} ferisce {1} e scappa con i suoi rifornimenti.', { n: 2, hurt: [1], give: [[0, 'cibo']] }),
+  E('{0} e {1} lavorano insieme per eliminare {2}.', { n: 3, k: [0, 1], d: [2] }),
+  E('{0} uccide {1} e {2} in un unico, brutale assalto.', { n: 3, give: [[0, 'arma']], k: [0], d: [1, 2], wt: 0.5 }),
+];
+
+export const DAY = [
+  E('{0} va a caccia.', { wt: 2 }),
+  E('{0} cerca acqua e trova una sorgente.', { give: [[0, 'acqua']], wt: 2 }),
+  E('{0} raccoglie bacche e radici.', { give: [[0, 'cibo']], wt: 2 }),
+  E('{0} pesca qualche pesce.', { give: [[0, 'cibo']] }),
+  E('{0} esplora l\'arena.', { wt: 2 }),
+  E('{0} pensa alla famiglia rimasta a casa.'),
+  E('{0} costruisce un rifugio.'),
+  E('{0} tende una trappola.'),
+  E('{0} si nasconde in un punto sopraelevato e osserva.'),
+  E('{0} costruisce una lancia rudimentale.', { give: [[0, 'arma', 'una lancia rudimentale']] }),
+  E('{0} trova un vecchio coltello arrugginito.', { give: [[0, 'arma', 'un coltello arrugginito']] }),
+  E('{0} sente un colpo di cannone in lontananza e trattiene il fiato.'),
+  E('{0} si ferisce a una gamba mentre fugge.', { hurt: [0] }),
+  E('{0} mangia bacche sconosciute e muore avvelenat{a0}.', { d: [0], wt: 0.3 }),
+  E('{0} e {1} stringono un\'alleanza.', { n: 2, wt: 1.5 }),
+  E('{0} insegue {1}, che riesce a seminarl{a0}.', { n: 2 }),
+  E('{0} ruba i rifornimenti di {1} mentre non guarda.', { n: 2, give: [[0, 'cibo']] }),
+  E('{0} canta una canzone a {1} per farl{a1} sentire meno sol{a1}.', { n: 2, wt: 0.5 }),
+  E('{0} uccide {1} con {w0}.', { n: 2, w: true, k: [0], d: [1], wt: 3 }),
+  E('{0} ferisce {1} con {w0}, ma {1} riesce a scappare.', { n: 2, w: true, hurt: [1], wt: 1.5 }),
+  E('{0} mette in fuga {1} brandendo {w0}.', { n: 2, w: true }),
+  E('{1} cade in una trappola tesa da {0} e muore.', { n: 2, k: [0], d: [1] }),
+  E('{0} e {1} combattono; {0} vince e uccide {1}.', { n: 2, k: [0], d: [1] }),
+  E('{0} spinge {1} giù da un dirupo.', { n: 2, k: [0], d: [1], wt: 0.7 }),
+  E('{0} e {1} combattono a mani nude; entrambi ne escono feriti.', { n: 2, hurt: [0, 1] }),
+  E('{0} scopre la scorta di provviste dei Favoriti e la fa saltare in aria.', { wt: 0.4 }),
+  E('{0}, {1} e {2} danno la caccia a {3} e l\'uccidono.', { n: 4, k: [0, 1, 2], d: [3], wt: 0.6 }),
+];
+
+export const NIGHT = [
+  E('{0} accende un fuoco.', { wt: 2 }),
+  E('{0} dorme.', { wt: 2 }),
+  E('{0} non riesce a dormire.'),
+  E('{0} guarda i volti dei caduti proiettati nel cielo.', { wt: 2 }),
+  E('{0} piange in silenzio.'),
+  E('{0} sogna casa.'),
+  E('{0} sente dei rumori e scappa nell\'oscurità.'),
+  E('{0} prepara un\'imboscata per il mattino.'),
+  E('{0} muore di freddo durante la notte.', { d: [0], wt: 0.3 }),
+  E('{0} fa la guardia mentre {1} dorme.', { n: 2, wt: 1.5 }),
+  E('{0} e {1} si raccontano storie dei loro distretti.', { n: 2 }),
+  E('{0} si accoccola accanto a {1} per scaldarsi.', { n: 2 }),
+  E('{0} si addormenta di guardia e {1} ne approfitta per derubarl{a0}.', { n: 2, give: [[1, 'cibo']] }),
+  E('{0} accende un fuoco, ma il fumo attira {1}, che l{a0} uccide.', { n: 2, k: [1], d: [0] }),
+  E('{0} uccide {1} nel sonno.', { n: 2, k: [0], d: [1], wt: 1.5 }),
+  E('{0} tradisce {1} e l{a1} uccide mentre dorme.', { n: 2, k: [0], d: [1] }),
+  E('{0} strangola {1} con una corda.', { n: 2, k: [0], d: [1], wt: 0.7 }),
+  E('{0} sorprende {1} al buio e l{a1} ferisce con {w0}.', { n: 2, w: true, hurt: [1] }),
+  E('{0} uccide {1} con {w0} mentre cerca riparo.', { n: 2, w: true, k: [0], d: [1], wt: 2 }),
+];
+
+export const FEAST = [
+  E('{0} raggiunge il banchetto e scappa con il proprio zaino.', { give: [[0, 'medicina']], wt: 3 }),
+  E('{0} afferra due zaini e fugge.', { give: [[0, 'cibo'], [0, 'medicina']] }),
+  E('{0} viene ferit{a0} mentre scappa con lo zaino.', { hurt: [0], give: [[0, 'medicina']] }),
+  E('{0} distrae gli altri mentre {1} ruba gli zaini.', { n: 2, give: [[1, 'cibo'], [1, 'kit']] }),
+  E('{0} tende un agguato vicino alla Cornucopia e uccide {1}.', { n: 2, k: [0], d: [1], wt: 2 }),
+  E('{0} uccide {1} con {w0} e si prende il suo zaino.', { n: 2, w: true, k: [0], d: [1], give: [[0, 'medicina']], wt: 2 }),
+  E('{0} e {1} si scontrano davanti al tavolo: {1} non si rialza.', { n: 2, k: [0], d: [1] }),
+  E('{0}, {1} e {2} si affrontano al banchetto; solo {0} ne esce viv{a0}.', { n: 3, k: [0], d: [1, 2], wt: 0.7 }),
+];
+
+// Righe di stato usate dal motore.
+export const STATUS = {
+  woundsDie: '{0} muore per le ferite riportate.',
+  cure: '{0} usa le medicine e si cura le ferite.',
+  starve: '{0} muore di fame e di sete.',
+  eat: '{0} consuma le provviste e recupera le forze.',
+  hungry: '{0} è debole per la fame.',
+  sponsor: 'Un paracadute argentato scende per {0}: {g0}!',
+  kitSave: '{0} sta per morire, ma il kit di sopravvivenza l{a0} salva.',
+  skipFeast: '{0} decide di non partecipare al banchetto.',
+};
