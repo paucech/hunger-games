@@ -59,3 +59,14 @@ for (let r = 0; r < 50; r++) {
   }
 }
 console.log('OK: commento');
+
+// Tutti i file devono avere lo stesso ?v=: altrimenti il browser mescola versioni vecchie e nuove dalla cache.
+import { readFileSync, readdirSync } from 'node:fs';
+const sources = ['index.html', ...readdirSync('js').map((f) => `js/${f}`)].map((f) => [f, readFileSync(f, 'utf8')]);
+const versions = new Set();
+for (const [f, src] of sources) {
+  for (const m of src.matchAll(/from '\.\/[\w-]+\.js(\?v=\d+)?'/g)) { assert.ok(m[1], `${f}: import senza ?v= → ${m[0]}`); versions.add(m[1]); }
+  for (const m of src.matchAll(/(?:href|src)="(?:css|js)\/[\w-]+\.(?:css|js)(\?v=\d+)?"/g)) { assert.ok(m[1], `${f}: ${m[0]} senza ?v=`); versions.add(m[1]); }
+}
+assert.strictEqual(versions.size, 1, 'versioni diverse: ' + [...versions]);
+console.log('OK: versione file', [...versions][0]);

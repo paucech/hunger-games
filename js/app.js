@@ -1,8 +1,8 @@
 // Interfaccia: schermate, cast, immagini, trasmissione, scheda tributo.
-import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js';
-import { createGame, step, sponsor, queueHazard, queueFeast, aliveList, members, factionOf, zoneOf } from './engine.js';
-import { arenaSVG, mountMap, FACTION_COLORS } from './map.js';
-import { commentary, HOSTS } from './commentary.js';
+import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=3';
+import { createGame, step, sponsor, queueHazard, queueFeast, aliveList, members, factionOf, zoneOf } from './engine.js?v=3';
+import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=3';
+import { commentary, HOSTS } from './commentary.js?v=3';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
