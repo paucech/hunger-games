@@ -23,4 +23,4 @@ poi apri http://localhost:8123
 3. Sul repository: Settings → Pages → Source "Deploy from a branch" → branch `main`, cartella `/ (root)` → Save.
 4. Dopo un minuto il sito è su `https://<tuo-utente>.github.io/hungergames/`.
 
-Struttura: `index.html`, `css/`, `js/data.js` (cast, arene, sponsor), `js/events.js` (testi degli eventi), `js/engine.js` (simulazione), `js/app.js` (interfaccia). Design in `docs/DESIGN.md`.
+Struttura: `index.html`, `css/`, `js/data.js` (cast, sponsor), `js/arenas.js` (zone e pericoli delle arene), `js/events.js` (testi degli eventi), `js/engine.js` (simulazione), `js/map.js` (mappa), `js/commentary.js` (commentatore), `js/app.js` (interfaccia). Design in `docs/DESIGN.md`.

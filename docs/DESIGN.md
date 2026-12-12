@@ -30,3 +30,13 @@ Gli oggetti cambiano le probabilità: con un'arma si uccide più facilmente, le 
 
 ## Fuori scope (v1)
 Account utente, condivisione via link di cast con immagini (serve un server), multiplayer.
+
+## v2 — trasmissione di Capitol City (approvato il 2026-12-12)
+- **Zone**: ogni arena ha 8–13 zone collegate (coordinate su una mappa 1000×650). I tributi si spostano ogni turno (gli alleati insieme) e gli eventi coinvolgono solo chi è nella stessa zona.
+- **Alleanze**: gruppi reali con nome (i Favoriti dei distretti 1, 2, 4 nascono al bagno di sangue). Gli alleati non si uccidono salvo eventi di tradimento rari; un'alleanza si scioglie sotto i 2 membri.
+- **Pericoli**: colpiscono zone precise e hanno un effetto visivo (nebbia, fuoco, acqua, belve, tempesta, gelo, veleno). I sopravvissuti fuggono in una zona vicina.
+- **Mappe**: disegnate in SVG dal programma (niente immagini esterne: diritti e coerenza con le zone). Segnalini con foto che si muovono animati.
+- **Interfaccia**: stile trasmissione TV (badge "in diretta", eventi rivelati uno alla volta, nastro dei caduti, riproduzione automatica).
+- **Scheda tributo**: stato, zona, inventario, alleati, vittime, cronologia. Pannello fazioni.
+- **Eventi**: 250+ frasi, con condizioni (arma, oggetti, ferito, affamato, solo/alleato, tipo di zona, arena).
+- **Commentatore**: Caesar Flickerman e Claudius Templesmith commentano i momenti salienti; voce facoltativa con la sintesi vocale del browser.

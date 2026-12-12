@@ -4,90 +4,119 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hunger Games — Simulatore</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@400;500;700&display=swap">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <div class="embers" aria-hidden="true"></div>
+
   <header class="top">
-    <h1>Hunger Games <span>Simulatore</span></h1>
-    <p class="motto">Che la fortuna sia sempre a vostro favore.</p>
+    <div class="sigil" aria-hidden="true">◈</div>
+    <h1>Hunger Games</h1>
+    <p class="motto">Che la fortuna sia sempre a vostro favore</p>
+    <ol class="steps" id="steps">
+      <li data-step="mode">Modalità</li><li data-step="setup">Tributi e arena</li><li data-step="game">I Giochi</li><li data-step="end">Il vincitore</li>
+    </ol>
   </header>
 
   <main>
     <!-- 1. Modalità -->
     <section id="screen-mode" class="screen">
-      <h2>Scegli la modalità</h2>
-      <div class="cards" id="modes"></div>
+      <h2 class="section-title">Scegli il tuo ruolo</h2>
+      <div class="cards modes" id="modes"></div>
     </section>
 
     <!-- 2. Tributi e arena -->
     <section id="screen-setup" class="screen" hidden>
-      <div class="bar">
-        <button data-go="mode" class="ghost">← Modalità</button>
-        <label>Cast predefinito
-          <select id="preset"></select>
-        </label>
-        <button id="load-preset">Carica</button>
+      <div class="toolbar">
+        <button data-go="mode" class="ghost">← Ruolo</button>
+        <span class="spacer"></span>
+        <select id="preset" aria-label="Cast predefinito"></select>
+        <button id="load-preset" class="ghost">Carica cast</button>
         <button id="add-tribute" class="ghost">+ Tributo</button>
-        <button id="export" class="ghost">Esporta cast</button>
-        <label class="ghost button">Importa cast<input type="file" id="import" accept=".json" hidden></label>
+        <button id="export" class="ghost">⤓ Esporta</button>
+        <label class="ghost button">⤒ Importa<input type="file" id="import" accept=".json" hidden></label>
       </div>
-      <p class="hint"><b>Immagini:</b> clicca sulla foto per scegliere un file, trascinaci sopra un'immagine, oppure copia un'immagine, passa il mouse sulla foto e premi <kbd>Ctrl</kbd>+<kbd>V</kbd>. Tasto destro sulla foto: usa un link o rimuovi.</p>
-      <div id="tributes" class="tributes"></div>
+      <h2 class="section-title">I tributi</h2>
+      <p class="hint">📷 <b>Foto:</b> clicca sul ritratto per scegliere un file · trascinaci sopra un'immagine · oppure copiala, passa il mouse sul ritratto e premi <kbd>Ctrl</kbd>+<kbd>V</kbd>. Tasto destro: link o rimozione.</p>
+      <div id="tributes" class="districts"></div>
 
-      <h2>Arena</h2>
-      <div class="cards" id="arenas"></div>
+      <h2 class="section-title">L'arena</h2>
+      <div class="cards arenas" id="arenas"></div>
 
-      <div id="mentor-pick" hidden>
-        <h2>Il tuo tributo</h2>
+      <div id="mentor-pick" class="mentor-pick" hidden>
+        <h2 class="section-title">Il tuo tributo</h2>
         <select id="mentor-select"></select>
       </div>
-      <div class="bar end"><button id="start" class="big">Inizia i Giochi</button></div>
+      <div class="toolbar end"><button id="start" class="big glow">Inizia i Giochi</button></div>
     </section>
 
-    <!-- 3. Partita -->
+    <!-- 3. Trasmissione -->
     <section id="screen-game" class="screen" hidden>
-      <div class="game">
-        <div class="feed">
-          <h2 id="phase-title"></h2>
-          <p id="phase-sub" class="sub"></p>
-          <ul id="lines" class="lines"></ul>
-          <div class="bar end">
+      <div class="tvbar">
+        <span class="live"><i></i>IN DIRETTA</span>
+        <span class="chan">PANEM TV</span>
+        <div class="phase"><h2 id="phase-title"></h2><p id="phase-sub"></p></div>
+        <span id="alive-count" class="chip"></span>
+        <button id="voice" class="icon ghost" title="Voce del commentatore" aria-pressed="false">🔇</button>
+        <button id="auto" class="icon ghost" title="Riproduzione automatica" aria-pressed="false">▶</button>
+      </div>
+      <div class="stage">
+        <div class="screenwrap">
+          <div id="map" class="map"></div>
+          <div id="hazard-banner" class="hazard-banner" hidden></div>
+          <div id="commentator" class="commentator" hidden>
+            <span class="host-av" id="host-av"></span>
+            <div><b id="host-name"></b><p id="host-text"></p></div>
+          </div>
+          <div class="controls">
             <button id="quit" class="ghost">Abbandona</button>
-            <button id="next" class="big">Avanti →</button>
+            <button id="next" class="big glow">Avanti →</button>
           </div>
         </div>
         <aside class="side">
-          <div id="panel-sponsor" class="panel">
-            <h3>Sponsor <span id="budget"></span></h3>
-            <select id="sponsor-target"></select>
+          <nav class="tabs" role="tablist">
+            <button role="tab" data-tab="feed" aria-selected="true">Cronaca</button>
+            <button role="tab" data-tab="roster">Tributi</button>
+            <button role="tab" data-tab="factions">Fazioni</button>
+            <button role="tab" data-tab="sponsor">Sponsor</button>
+            <button role="tab" data-tab="gm" id="tab-gm" hidden>Strateghi</button>
+          </nav>
+          <div class="tab" id="tab-feed"><ul id="lines" class="lines"></ul></div>
+          <div class="tab" id="tab-roster" hidden><div id="roster" class="roster"></div></div>
+          <div class="tab" id="tab-factions" hidden><div id="factions"></div></div>
+          <div class="tab" id="tab-sponsor" hidden>
+            <p class="budget" id="budget"></p>
+            <select id="sponsor-target" aria-label="Tributo da sponsorizzare"></select>
             <div id="sponsor-items" class="items"></div>
             <p id="sponsor-msg" class="msg"></p>
           </div>
-          <div id="panel-gm" class="panel" hidden>
-            <h3>Sala degli Strateghi</h3>
+          <div class="tab" id="tab-gm" hidden>
+            <p class="hint">Scegli cosa scatenare: avverrà al prossimo giorno o notte.</p>
             <div id="gm-hazards" class="items"></div>
-            <button id="gm-feast">Indici il banchetto</button>
+            <button id="gm-feast" class="wide">🍽️ Indici il banchetto</button>
             <p id="gm-msg" class="msg"></p>
-          </div>
-          <div class="panel">
-            <h3>Tributi <span id="alive-count"></span></h3>
-            <ul id="roster" class="roster"></ul>
           </div>
         </aside>
       </div>
+      <div class="ticker" aria-hidden="true"><div id="ticker-track" class="ticker-track"></div></div>
     </section>
 
     <!-- 4. Fine -->
     <section id="screen-end" class="screen" hidden>
       <div id="winner" class="winner"></div>
-      <h2>Classifica</h2>
-      <table class="ranking"><thead><tr><th>#</th><th>Tributo</th><th>Distretto</th><th>Uccisioni</th><th>Ucciso da</th><th>Giorno</th></tr></thead><tbody id="ranking"></tbody></table>
-      <div class="bar end">
+      <div id="awards" class="awards"></div>
+      <h2 class="section-title">Classifica finale</h2>
+      <div class="table-wrap"><table class="ranking"><thead><tr><th>#</th><th>Tributo</th><th>Distr.</th><th>Uccisioni</th><th>Ucciso da</th><th>Giorno</th></tr></thead><tbody id="ranking"></tbody></table></div>
+      <div class="toolbar end">
         <button data-go="setup" class="ghost">Cambia tributi</button>
-        <button id="replay" class="big">Rigioca</button>
+        <button id="replay" class="big glow">Rigioca</button>
       </div>
     </section>
   </main>
+
+  <dialog id="sheet" class="sheet"><div id="sheet-body"></div><button class="close ghost" id="sheet-close" aria-label="Chiudi">✕</button></dialog>
 
   <footer>Simulatore amatoriale ispirato all'universo di Suzanne Collins. Nessuna affiliazione con autori o editori.</footer>
   <script type="module" src="js/app.js"></script>
