@@ -1,10 +1,10 @@
 // Interfaccia: schermate, cast, immagini, trasmissione, scheda tributo.
-import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=9';
-import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE, playing, playerOptions, act, resolveScene, sceneInfo, useItem, atZone } from './engine.js?v=9';
-import { neighbors } from './arenas.js?v=9';
-import { emblem, EMBLEMS } from './emblems.js?v=9';
-import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=9';
-import { commentary, HOSTS } from './commentary.js?v=9';
+import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=10';
+import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE, playing, playerOptions, act, resolveScene, sceneInfo, useItem, atZone } from './engine.js?v=10';
+import { neighbors } from './arenas.js?v=10';
+import { emblem, EMBLEMS } from './emblems.js?v=10';
+import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=10';
+import { commentary, HOSTS } from './commentary.js?v=10';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -333,9 +333,13 @@ function startGame(tribs) {
   picking = null; choosingZone = null;
   map = mountMap($('#map'), game, openSheet, pickZone);
   map.mark(mode === 'tributo' ? [playerIdx] : mentorIds);
-  ['roster', 'factions', 'sponsor'].forEach((k) => { document.querySelector(`[data-tab="${k}"]`).hidden = mode === 'tributo'; });
-  $('#me-col').hidden = mode !== 'tributo';
-  $('.stage').classList.toggle('tributo', mode === 'tributo');
+  // Chi agisce (Tributo, Mentore, Stratega) ha i comandi in una colonna fissa a sinistra, non in una scheda.
+  const col = mode !== 'spettatore';
+  ['roster', 'factions'].forEach((k) => { document.querySelector(`[data-tab="${k}"]`).hidden = mode === 'tributo'; });
+  document.querySelector('[data-tab="sponsor"]').hidden = col;
+  $('#me-col').hidden = !col;
+  $('.stage').classList.toggle('withcol', col);
+  (col ? $('#me-col') : $('#tab-sponsor')).appendChild($('#ctrl'));
   $('.ticker').hidden = mode === 'tributo';
   selectTab('feed');
   document.querySelector('[data-tab="sponsor"]').textContent = { mentore: 'Mentore', stratega: 'Regia', tributo: 'Tu' }[mode] || 'Sponsor';

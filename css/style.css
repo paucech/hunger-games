@@ -424,8 +424,8 @@ button.conclude { background: linear-gradient(180deg, #ffe9a8, var(--gold2) 50%,
 #me-panel .popbar { grid-template-columns: 7rem 1fr 2rem; }
 
 /* Colonna del tributo, momento della giornata, nebbia più visibile */
-.stage.tributo { grid-template-columns: 360px minmax(0, 1fr) 400px; }
-@media (max-width: 1300px) { .stage.tributo { grid-template-columns: 300px minmax(0, 1fr) 340px; } }
+.stage.withcol { grid-template-columns: 360px minmax(0, 1fr) 400px; }
+@media (max-width: 1300px) { .stage.withcol { grid-template-columns: 300px minmax(0, 1fr) 340px; } }
 .mecol { border-right: 1px solid var(--line); background: #0e0c0a; padding: .6rem; display: flex; flex-direction: column; gap: .6rem; overflow-y: auto; max-height: 820px; }
 .mecol .choices { margin: 0; }
 #me-panel .thead { margin-bottom: .4rem; }
@@ -441,3 +441,5 @@ button.conclude { background: linear-gradient(180deg, #ffe9a8, var(--gold2) 50%,
 .fogveil { stroke: #9fb3c8; stroke-opacity: .5; stroke-width: 2; stroke-dasharray: 6 6; }
 .fogq { fill: #c9d6e3; fill-opacity: .7; font-family: var(--title); font-size: 34px; font-weight: 700; text-anchor: middle; }
 .map.fogon::before { content: '🌫️ Le zone tratteggiate sono fuori dalla tua vista'; position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; background: #0b0d12d9; color: #c9d6e3; border: 1px solid #9fb3c855; border-radius: 99px; padding: .25rem .8rem; font-size: .78rem; pointer-events: none; white-space: nowrap; }
+
+#me-col #ctrl .budget { margin-top: 0; }
