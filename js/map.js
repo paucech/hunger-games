@@ -1,5 +1,5 @@
 // Mappa SVG dell'arena: terreno disegnato dalle zone, pericoli animati, segnalini dei tributi.
-import { DISTRICT_COLORS } from './data.js?v=7';
+import { DISTRICT_COLORS } from './data.js?v=8';
 
 const NS = 'http://www.w3.org/2000/svg';
 const W = 1000, H = 650, TOK = 17;
@@ -93,7 +93,7 @@ export function mountMap(el, s, onPick, onZone) {
   el.innerHTML = arenaSVG(s.arena);
   const svg = el.querySelector('svg'), fx = svg.querySelector('.fx-layer'), layer = svg.querySelector('.tok-layer');
   const toks = new Map(), plan = svg.querySelector('.plan-layer');
-  let placing = null; // { fx, allowed, onPlace(zone), target, onTarget(id) } mentre lo Stratega piazza un pericolo
+  let placing = null, fogSet = null; // { fx, allowed, onPlace(zone), target, onTarget(id) } mentre lo Stratega piazza un pericolo
   const path = (zid, cls) => `<path class="${cls}" d="${zonePath(s.arena, s.arena.zones[zid])}"/>`;
   for (const t of s.tributes) {
     const g = document.createElementNS(NS, 'g');
@@ -133,7 +133,11 @@ export function mountMap(el, s, onPick, onZone) {
         g.querySelector('.ring').setAttribute('stroke', t.ally ? FACTION_COLORS[(t.ally - 1) % FACTION_COLORS.length] : 'transparent');
       });
     }
-    for (const t of tribs) toks.get(t.id).classList.toggle('dead', !t.alive);
+    for (const t of tribs) {
+      const g = toks.get(t.id);
+      g.classList.toggle('dead', !t.alive);
+      g.classList.toggle('fogged', !!fogSet && !fogSet.includes(t.zone) && !g.classList.contains('mine')); // nebbia: non sai dove sono
+    }
     fx.innerHTML = hazard ? (hazard.list || [hazard]).flatMap((h) => h.zones.map((zid) => `<path class="fx fx-${h.fx}" d="${zonePath(s.arena, s.arena.zones[zid])}" filter="url(#fxnoise-g)"/>`)).join('') : '';
   }
   const pulse = (ids) => ids.forEach((id) => { const g = toks.get(id); if (!g) return; g.classList.remove('hl'); void g.getBBox(); g.classList.add('hl'); });
@@ -164,5 +168,6 @@ export function mountMap(el, s, onPick, onZone) {
   });
   const setPlacing = (p) => { placing = p; el.classList.toggle('placing', !!p); el.classList.toggle('aiming', !!p?.target); drawPlan(); };
   const setPlanned = (list) => { planned = list; drawPlan(); }; // [[zona, fx]] dei pericoli in programma
-  return { update, pulse, mark, setPlacing, setPlanned };
+  const fog = (zs) => { fogSet = zs; svg.querySelectorAll('.zone').forEach((p) => p.classList.toggle('fogged', !!zs && !zs.includes(+p.dataset.z))); };
+  return { update, pulse, mark, setPlacing, setPlanned, fog };
 }

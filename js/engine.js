@@ -1,8 +1,8 @@
 // Motore di simulazione: puro, senza DOM (testabile con node).
 // Novità v2: zone e spostamenti, alleanze reali, pericoli localizzati, cronologia e momenti salienti.
-import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=7';
-import { WEAPONS, SPONSORS } from './data.js?v=7';
-import { neighbors } from './arenas.js?v=7';
+import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=8';
+import { WEAPONS, SPONSORS } from './data.js?v=8';
+import { neighbors } from './arenas.js?v=8';
 
 const rand = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[rand(a.length)];
@@ -47,17 +47,18 @@ const power = (t) => 1 + 0.08 * (t.stats.str + t.stats.agi) / 2;
 const avg = (l, f) => l.reduce((x, t) => x + f(t), 0) / l.length;
 const givesSupply = (e) => (e.give || []).some(([i, cat]) => i === 0 && cat !== 'arma');
 
-export function createGame({ tributes, arena, mode, mentorIds = [], difficulty = 'media' }) {
+export function createGame({ tributes, arena, mode, mentorIds = [], difficulty = 'media', playerId = null }) {
   return {
     mode, arena, mentorIds, deadly: DIFFICULTY[difficulty] ?? 1, upcoming: null, rumor: null,
+    player: mode === 'tributo' ? playerId : null, scenes: [], choice: null, saveChance: SAVE_CHANCE[difficulty] ?? 0.25, saved: false,
     tributes: tributes.map((t, i) => {
       // Le caratteristiche contano solo in Mentore: altrove tutti valgono 5, che rende neutri i moltiplicatori.
-      const stats = t.stats || (mode === 'mentore' ? rollStats(t.district) : { ...NEUTRAL });
+      const stats = t.stats || (mode === 'mentore' || mode === 'tributo' ? rollStats(t.district) : { ...NEUTRAL });
       const score = t.score ?? trainingScore(stats);
       return {
         id: i, name: t.name, district: t.district, gender: t.gender, img: t.img || null,
         alive: true, kills: 0, victims: [], killedBy: null, deathDay: null, items: [], hurt: false, hunger: 0,
-        zone: 0, ally: null, log: [],
+        zone: 0, ally: null, log: [], energy: 100,
         stats, score, angle: t.angle || null, pop: clamp(score * 4 + (ANGLES[t.angle] ?? rand(11)), 0, 100), order: 'libero', target: null,
       };
     }),
@@ -165,21 +166,24 @@ export function step(s) {
       formAlliance(s, lovers);
       lines.push(log(s, { text: lovers.map((_, i) => `{${i}}`).join(' e ') + ': gli innamorati sventurati restano insieme fin dal primo istante.', ids: lovers.map((t) => t.id) }));
     }
-    const careers = s.tributes.filter((t) => CAREERS.includes(t.district) && !t.ally);
+    const careers = s.tributes.filter((t) => CAREERS.includes(t.district) && !t.ally && t.id !== s.player);
     if (careers.length >= 2) {
       formAlliance(s, careers.slice(0, MAX_ALLY));
       lines.push(log(s, { text: `I Favoriti dei distretti ${[...new Set(careers.map((c) => c.district))].join(', ')} si schierano insieme alla Cornucopia.`, ids: careers.slice(0, MAX_ALLY).map((c) => c.id) }));
     }
     lines.push(...deliver(s), ...round(s, BLOODBATH, aliveList(s), {}));
     // Chi non è Favorito scappa nei dintorni; i Favoriti si accampano alla Cornucopia.
-    aliveList(s).forEach((t) => { if (!CAREERS.includes(t.district) && Math.random() < 0.85) t.zone = pick(neighbors(s.arena, 0)); });
+    aliveList(s).forEach((t) => { if (t.id !== s.player && !CAREERS.includes(t.district) && Math.random() < 0.85) t.zone = pick(neighbors(s.arena, 0)); });
+    lines.push(...playerBloodbath(s));
     s.next = 'day';
   } else if (phase === 'day' || phase === 'night') {
     if (phase === 'day') {
       s.day++;
       // Il mentore incassa in base alla popolarità dei suoi tributi vivi.
       if (s.mode === 'mentore') s.mentorIds.forEach((id) => { const t = s.tributes[id]; if (t.alive) s.budget += Math.round(5 + t.pop * 0.4); });
+      giftPlayer(s);
     }
+    playerPre(s);
     title = s.label = `${phase === 'day' ? 'Giorno' : 'Notte'} ${s.day}`;
     move(s);
     lines = deliver(s);
@@ -207,12 +211,13 @@ export function step(s) {
       subtitle = 'Gli Strateghi annunciano un banchetto alla Cornucopia: ognuno troverà ciò di cui ha più bisogno.';
       s.hl.push({ type: 'feast' });
       const [go, stay] = [[], []];
-      rest().forEach((t) => (Math.random() < 0.6 ? go : stay).push(t));
+      rest().filter((t) => t.id !== s.player).forEach((t) => (Math.random() < 0.6 ? go : stay).push(t));
       go.forEach((t) => { t.zone = 0; });
       lines.push(...round(s, FEAST, go, {}), ...round(s, pool, stay.filter((t) => t.alive), opts));
     } else {
       lines.push(...round(s, pool, rest(), opts));
     }
+    lines.push(...playerTurn(s, phase));
     s.next = phase === 'day' ? 'fallen' : 'day';
   } else if (phase === 'fallen') {
     title = 'Colpi di cannone';
@@ -234,11 +239,15 @@ export function step(s) {
   }
   if (['bloodbath', 'day', 'night'].includes(phase)) updatePop(s, phase);
   if (phase === 'bloodbath' || phase === 'day') { s.rumor = null; planNext(s); } // una voce al giorno, sul giorno dopo
-  if (!s.ending && aliveList(s).length <= 1 && phase !== 'reaping') {
+  if (phase !== 'reaping') checkEnd(s);
+  return { phase, title, subtitle, lines, hl: s.hl, hazard: s.hazardNow };
+}
+function checkEnd(s) {
+  if (!s.ending && aliveList(s).length <= 1) {
     s.ending = true;
+    s.scenes = [];
     if (s.next !== 'fallen' && s.next !== 'end') s.next = s.fallenSince.length ? 'fallen' : 'end';
   }
-  return { phase, title, subtitle, lines, hl: s.hl, hazard: s.hazardNow };
 }
 
 /* ---------- Alleanze e spostamenti ---------- */
@@ -318,7 +327,9 @@ function move(s) {
     if (seen.has(t.id)) continue;
     const group = t.ally ? members(s, t.ally) : [t];
     group.forEach((g) => seen.add(g.id));
-    // Gli alleati seguono il tributo del mentore che ha ricevuto un ordine.
+    // Gli alleati seguono il giocatore, o il tributo del mentore che ha ricevuto un ordine.
+    const me = group.find((g) => g.id === s.player);
+    if (me) { group.forEach((g) => { g.zone = me.zone; }); continue; }
     const leader = group.find((g) => g.order !== 'libero') || t;
     let zone = orderZone(s, leader);
     if (zone === null) {
@@ -448,6 +459,7 @@ function factor(e, a, ps) {
 
 function round(s, pool, list, { status: withStatus, isDay }) {
   const lines = [];
+  list = list.filter((t) => t.id !== s.player); // il giocatore agisce con le sue scelte
   // Chi si nasconde viene trovato solo il 40% delle volte.
   const used = new Set(list.filter((t) => t.order === 'nascondi' && Math.random() < 0.6).map((t) => `h${t.id}`));
   const lethal = 1 + 0.2 * s.day;
@@ -510,6 +522,10 @@ function hazard(s, h, endgame, planned, { chosen = false, target = null } = {}) 
   const dead = [];
   const lines = hit.map((t) => {
     let line;
+    if (t.id === s.player) { // il giocatore sceglie come reagire
+      s.scenes.push({ type: 'hazard', index: s.arena.hazards.indexOf(h), zones: zs, aimed: t === target });
+      return log(s, { text: `${h.intro} Sta arrivando proprio nel tuo settore!`, ids: [t.id] });
+    }
     const aim = t === target ? 1.6 : 1; // il bersaglio fatica di più a sfuggire
     if (aliveList(s).length > 1 && Math.random() < Math.min(0.9, (endgame ? 0.5 : 0.4) * aim * s.deadly * (1.3 - 0.06 * t.stats.agi))) {
       if (take(t, 'kit')) line = { text: fmt(s, STATUS.kitSave, [t]), ids: [t.id] };
@@ -522,6 +538,269 @@ function hazard(s, h, endgame, planned, { chosen = false, target = null } = {}) 
     if (t.alive) t.zone = pick(neighbors(s.arena, t.zone).filter((z) => !zs.includes(z))) ?? 0;
     return log(s, line);
   });
-  s.hl.push({ type: 'hazard', name: h.name, d: dead, survived: hit.filter((t) => t.alive).map((t) => t.id) });
+  s.hl.push({ type: 'hazard', name: h.name, d: dead, survived: hit.filter((t) => t.alive && t.id !== s.player).map((t) => t.id) });
   return { lines, hit };
+}
+
+/* ---------- Modalità Tributo: il giocatore è un tributo ---------- */
+export const SAVE_CHANCE = { facile: 0.65, media: 0.25, difficile: 0 };
+const meOf = (s) => (s.player !== null ? s.tributes[s.player] : null);
+export const playing = (s) => !!meOf(s)?.alive && !s.finished;
+export const visibleZones = (s) => { const m = meOf(s); return m?.alive ? [m.zone, ...neighbors(s.arena, m.zone)] : null; };
+const foesNear = (s, m, zone = m.zone) => aliveList(s).filter((o) => o.id !== m.id && o.zone === zone && !allied(m, o));
+const groupOf = (s, o, zone) => (o.ally ? members(s, o.ally).filter((x) => x.zone === zone) : [o]);
+const may = (t) => (t.gender === 'f' ? 'a' : 'o');
+// "a" + articolo: la riva → alla riva, il bosco → al bosco, l'oasi → all'oasi.
+export const atZone = (name) => name.replace(/^(il|lo|la|i|gli|le) /, (_, a) => ({ il: 'al ', lo: 'allo ', la: 'alla ', i: 'ai ', gli: 'agli ', le: 'alle ' }[a])).replace(/^l'/, "all'");
+const say = (s, text, ids = [s.player], dead = []) => log(s, { text, ids, dead });
+const tire = (m, n) => { m.energy = clamp(m.energy + n, 0, 100); };
+const bump = (m, n) => { m.pop = clamp(m.pop + n, 0, 100); };
+// Forza in combattimento: caratteristiche, arma, ferite, stanchezza.
+const might = (t) => power(t) * (weapon(t) ? 1.35 : 1) * (t.hurt ? 0.7 : 1) * (0.6 + 0.4 * (t.energy ?? 100) / 100);
+
+// Il giocatore muore, salvo l'unica seconda possibilità concessa dalla difficoltà.
+function playerFalls(s, killers, text) {
+  const m = meOf(s);
+  if (!s.saved && Math.random() < s.saveChance) {
+    s.saved = true;
+    m.hurt = true; m.energy = 15;
+    return say(s, `${text} …Il buio ti avvolge. Ti risvegli ore dopo, ferit${may(m)} e senza forze, ma viv${may(m)}. È la tua seconda possibilità: non ce ne sarà un'altra.`, [m.id, ...killers.map((k) => k.id)]);
+  }
+  kill(s, m, killers);
+  s.scenes = [];
+  s.hl.push(killers.length ? { type: 'kill', k: killers.map((k) => k.id), d: [m.id] } : { type: 'death', d: [m.id], cause: 'arena' });
+  return say(s, text, [m.id, ...killers.map((k) => k.id)], [m.id]);
+}
+
+// Le scelte possibili ora: [] se basta premere Avanti.
+export function playerOptions(s) {
+  const m = meOf(s);
+  if (!playing(s) || s.ending) return [];
+  if (s.scenes.length) return sceneOptions(s, s.scenes[0]);
+  const nb = neighbors(s.arena, m.zone);
+  if (s.next === 'bloodbath') return [
+    { key: 'cornucopia', icon: '🏺', label: 'Corri alla Cornucopia', desc: 'Armi e provviste, ma è lì che si combatte.', risk: 3 },
+    { key: 'zaino', icon: '🎒', label: 'Prendi lo zaino più vicino', desc: 'Qualcosa di utile, rischio contenuto.', risk: 2 },
+    { key: 'fuga', icon: '🏃', label: 'Scappa subito', desc: 'Sicuro, ma a mani vuote.', risk: 1 },
+  ];
+  if (s.next !== 'day' && s.next !== 'night') return [];
+  const night = s.next === 'night', kind = s.arena.zones[m.zone].kind;
+  const opts = [
+    { key: 'sposta', icon: '🧭', label: 'Spostati', desc: 'Raggiungi una zona vicina: scegli sulla mappa.', risk: 1, zones: nb },
+    { key: 'cerca', icon: '🌿', label: 'Cerca provviste', desc: 'Acqua e cibo: la sopravvivenza aiuta.', risk: 1 },
+    { key: 'caccia', icon: '🏹', label: 'Vai a caccia di tributi', desc: 'Cerchi uno scontro. Il pubblico apprezza.', risk: 3 },
+    { key: 'riposa', icon: night ? '🌙' : '🙈', label: night ? (['forest', 'jungle'].includes(kind) ? 'Dormi su un albero' : 'Dormi al riparo') : 'Nasconditi e riposa', desc: 'Recuperi energia ed è difficile trovarti. Il pubblico si annoia.', risk: 1 },
+  ];
+  if (night) opts.push({ key: 'fuoco', icon: '🔥', label: 'Accendi un fuoco', desc: 'Ti scaldi e mangi meglio, ma la luce si vede da lontano.', risk: 2 });
+  if (weapon(m) || has(m, 'kit')) opts.push({ key: 'trappola', icon: '🕸️', label: 'Tendi una trappola', desc: 'Può catturare cibo... o un tributo.', risk: 1 });
+  return opts;
+}
+
+export function act(s, key, arg = null) {
+  if (!playerOptions(s).some((o) => o.key === key) || s.scenes.length) return 'Scelta non valida.';
+  if (key === 'sposta' && !neighbors(s.arena, meOf(s).zone).includes(arg)) return 'Zona non raggiungibile.';
+  s.choice = { key, arg };
+  return null;
+}
+
+// Prima che gli altri si muovano: il giocatore va dove ha deciso.
+function playerPre(s) {
+  const m = meOf(s), c = s.choice;
+  if (!m?.alive || !c) return;
+  if (c.key === 'sposta') m.zone = c.arg;
+  if (c.key === 'caccia' && !foesNear(s, m).length) {
+    const nb = neighbors(s.arena, m.zone);
+    m.zone = nb.reduce((b, z) => (foesNear(s, m, z).length > foesNear(s, m, b).length ? z : b), nb[0]);
+  }
+}
+
+function playerBloodbath(s) {
+  const m = meOf(s);
+  if (!m?.alive) return [];
+  const c = s.choice?.key || 'fuga';
+  s.choice = null;
+  const out = [];
+  if (c === 'cornucopia') {
+    const it = give(m, 'arma'), extra = Math.random() < 0.6 ? give(m, pick(['cibo', 'acqua', 'kit', 'medicina'])) : null;
+    out.push(say(s, `Al gong scatti verso la Cornucopia e afferri ${it}${extra ? ` e ${extra}` : ''}.`));
+    bump(m, 4);
+    const foes = foesNear(s, m, 0);
+    if (foes.length && Math.random() < 0.6) s.scenes.push({ type: 'meet', foe: (foes.find((f) => CAREERS.includes(f.district)) || pick(foes)).id });
+    if (!s.scenes.length) m.zone = pick(neighbors(s.arena, 0));
+  } else if (c === 'zaino') {
+    const it = give(m, pick(['cibo', 'acqua', 'kit']));
+    out.push(say(s, `Raccogli uno zaino ai margini della radura: dentro trovi ${it}.`));
+    const foes = foesNear(s, m, 0);
+    if (foes.length && Math.random() < 0.25) s.scenes.push({ type: 'meet', foe: pick(foes).id });
+    else if (Math.random() < 0.2) { m.hurt = true; out.push(say(s, 'Mentre scappi un coltello ti sfiora il braccio: sei ferit' + may(m) + '.')); }
+    if (!s.scenes.length) m.zone = pick(neighbors(s.arena, 0));
+  } else {
+    m.zone = pick(neighbors(s.arena, 0));
+    out.push(say(s, `Volti le spalle alla Cornucopia e corri verso ${s.arena.zones[m.zone].name}. Dietro di te, le urla.`));
+  }
+  return out;
+}
+
+// Sponsor che arrivano da soli, se il pubblico ti ama.
+function giftPlayer(s) {
+  const m = meOf(s);
+  if (!m?.alive || Math.random() > m.pop / 220) return;
+  const key = m.hurt && !has(m, 'medicina') ? 'medicina' : m.hunger >= 2 ? pick(['cibo', 'acqua']) : !weapon(m) ? 'arma' : 'kit';
+  s.pending.push({ id: m.id, key });
+}
+
+function playerTurn(s, phase) {
+  const m = meOf(s);
+  if (!m?.alive) return [];
+  const c = s.choice || { key: 'riposa' };
+  s.choice = null;
+  const out = [], z = s.arena.zones[m.zone];
+  let meet = 0.4;
+  tire(m, -5);
+  if (c.key === 'sposta') { tire(m, -12); out.push(say(s, `Raggiungi ${z.name}.`)); }
+  if (c.key === 'cerca') {
+    tire(m, -15);
+    const p = 0.35 + 0.05 * m.stats.sur + (['water', 'forest', 'jungle', 'swamp'].includes(z.kind) ? 0.15 : 0);
+    if (Math.random() < p) {
+      if (m.hunger >= 2) { m.hunger = 0; out.push(say(s, `Trovi bacche e una fonte d'acqua ${atZone(z.name)}: mangi e bevi finché puoi.`)); }
+      else out.push(say(s, `Frugando ${atZone(z.name)} trovi ${give(m, pick(['cibo', 'acqua']))}. Lo conservi.`));
+    } else out.push(say(s, `Cerchi a lungo ${atZone(z.name)}, ma non trovi nulla di commestibile.`));
+  }
+  if (c.key === 'caccia') { tire(m, -20); bump(m, 2); meet = foesNear(s, m).length ? 1 : 0; if (!meet) out.push(say(s, 'Batti la zona in cerca di prede, ma non trovi nessuno.')); }
+  if (c.key === 'riposa') {
+    tire(m, 35); meet = phase === 'night' ? 0.15 : 0.3;
+    if (phase === 'day') bump(m, -2);
+    out.push(say(s, phase === 'night' ? 'Ti rannicchi e riesci a dormire qualche ora.' : 'Resti immobile al riparo e recuperi le forze.'));
+  }
+  if (c.key === 'fuoco') {
+    tire(m, 25); m.hunger = Math.max(0, m.hunger - 1); meet = 0.9; bump(m, 1);
+    out.push(say(s, 'Accendi un piccolo fuoco: per la prima volta da giorni senti caldo.'));
+  }
+  if (c.key === 'trappola') {
+    tire(m, -10);
+    const prey = shuffle(aliveList(s).filter((o) => o.id !== m.id && !allied(m, o) && [m.zone, ...neighbors(s.arena, m.zone)].includes(o.zone)))[0];
+    if (prey && Math.random() < 0.22 && aliveList(s).length > 2) {
+      kill(s, prey, [m]); bump(m, 5);
+      s.hl.push({ type: 'kill', k: [m.id], d: [prey.id] });
+      out.push(say(s, 'La tua trappola scatta nella notte: {1} non ne esce viv' + may(prey) + '.', [m.id, prey.id], [prey.id]));
+    } else if (Math.random() < 0.45) { m.hunger = 0; out.push(say(s, 'Nella trappola trovi un coniglio: stasera si mangia.')); }
+    else out.push(say(s, 'La trappola resta vuota.'));
+  }
+  // Fame, ferite, stanchezza.
+  if (phase === 'day') m.hunger++;
+  if (m.hunger >= 4 && (take(m, 'cibo') || take(m, 'acqua'))) { m.hunger = 0; out.push(say(s, 'La fame è insopportabile: dai fondo alle tue provviste.')); }
+  if (m.hunger >= 4 && aliveList(s).length > 1 && Math.random() < 0.2 * (m.hunger - 3) * s.deadly * (1.3 - 0.06 * m.stats.sur)) return [...out, playerFalls(s, [], 'Le gambe non ti reggono più: la fame ha vinto.')];
+  if (m.hurt) { tire(m, -10); if (aliveList(s).length > 1 && Math.random() < 0.1 * s.deadly) return [...out, playerFalls(s, [], 'La ferita si è infettata: la febbre ti porta via.')]; }
+  // Incontro con chi è nella tua zona.
+  const foes = foesNear(s, m);
+  if (aliveList(s).length <= 4) meet *= 1.8;
+  if (foes.length && !s.scenes.length && Math.random() < Math.min(0.95, meet)) s.scenes.push({ type: 'meet', foe: pick(foes).id });
+  return out;
+}
+
+function sceneOptions(s, sc) {
+  const m = meOf(s);
+  if (sc.type === 'hazard') {
+    const o = [
+      { key: 'corri', icon: '🏃', label: 'Corri fuori dal settore', desc: 'L\'agilità conta. Consuma energia.', risk: 2 },
+      { key: 'riparati', icon: '🛡️', label: 'Cerca riparo', desc: 'La sopravvivenza conta. Resti dove sei.', risk: 2 },
+    ];
+    if (has(m, 'kit')) o.push({ key: 'kit', icon: '🎒', label: 'Usa il kit di sopravvivenza', desc: 'Ti salva, ma lo perdi.', risk: 0 });
+    return o;
+  }
+  const f = s.tributes[sc.foe], grp = groupOf(s, f, m.zone), room = !m.ally || members(s, m.ally).length < MAX_ALLY;
+  const o = [
+    { key: 'combatti', icon: '⚔️', label: grp.length > 1 ? `Combatti contro ${grp.length}` : 'Combatti', desc: weapon(m) ? `Hai ${weapon(m)}.` : 'Sei a mani nude.', risk: 3 },
+    { key: 'fuggi', icon: '🏃', label: 'Fuggi', desc: 'L\'agilità e l\'energia contano.', risk: 2 },
+    { key: 'nasconditi', icon: '🙈', label: 'Resta nascost' + may(m), desc: 'Forse non ti ha ancora visto.', risk: 2 },
+  ];
+  if (room && grp.length + (m.ally ? members(s, m.ally).length : 1) <= MAX_ALLY) o.push({ key: 'alleanza', icon: '🤝', label: 'Proponi un\'alleanza', desc: 'Il carisma conta.', risk: 2 });
+  if (f.items.length) o.push({ key: 'ruba', icon: '✋', label: 'Ruba qualcosa', desc: 'Ha con sé degli oggetti.', risk: 2 });
+  return o;
+}
+
+// Scena ancora da risolvere (incontro o pericolo): titolo e descrizione per l'interfaccia.
+export function sceneInfo(s) {
+  const sc = s.scenes[0];
+  if (!sc || !playing(s)) return null;
+  if (sc.type === 'hazard') { const h = s.arena.hazards[sc.index]; return { title: h.name, text: sc.aimed ? `${h.intro} Sembra seguire proprio te.` : h.intro, fx: h.fx }; }
+  const f = s.tributes[sc.foe], grp = groupOf(s, f, meOf(s).zone);
+  return { title: 'Incontro', ids: grp.map((g) => g.id), text: grp.length > 1 ? `${grp.map((g) => g.name).join(', ')} sono a pochi passi da te.` : `${f.name} (Distretto ${f.district}) è a pochi passi da te${weapon(f) ? `, con ${weapon(f)} in mano` : ''}.` };
+}
+
+export function resolveScene(s, key) {
+  const m = meOf(s), sc = s.scenes[0];
+  if (!sc || !sceneOptions(s, sc).some((o) => o.key === key)) return null;
+  s.scenes.shift();
+  s.hl = [];
+  s.hazardNow = null;
+  const lines = [], info = sceneInfo({ ...s, scenes: [sc] }) || {};
+  if (sc.type === 'hazard') {
+    const h = s.arena.hazards[sc.index], safe = neighbors(s.arena, m.zone).filter((z) => !sc.zones.includes(z));
+    s.hazardNow = { zones: sc.zones, fx: h.fx, name: h.name, list: [{ zones: sc.zones, fx: h.fx }] };
+    const base = 0.4 * s.deadly * (sc.aimed ? 1.6 : 1) * (m.energy < 30 ? 1.3 : 1);
+    if (key === 'kit') { take(m, 'kit'); lines.push(say(s, 'Apri il kit: quello che c\'è dentro ti tiene in vita mentre il pericolo passa.')); }
+    else if (Math.random() < base * (key === 'corri' ? 0.8 * (1.3 - 0.06 * m.stats.agi) : 1.3 - 0.06 * m.stats.sur)) lines.push(playerFalls(s, [], pick(h.die).replace(/\{0\}/g, m.name).replace(/\{a0\}/g, may(m))));
+    else {
+      if (key === 'corri') { tire(m, -20); m.zone = pick(safe) ?? m.zone; lines.push(say(s, `Corri senza voltarti e ti lasci il pericolo alle spalle, fino a ${s.arena.zones[m.zone].name}.`)); }
+      else { if (Math.random() < 0.5) m.hurt = true; lines.push(say(s, m.hurt ? 'Ti appiattisci a terra finché tutto finisce. Ne esci, ma con qualche ferita.' : 'Ti appiattisci a terra finché tutto finisce. Sei ancora intero' + (m.gender === 'f' ? 'a' : '') + '.')); }
+      bump(m, 4);
+    }
+  } else {
+    const f = s.tributes[sc.foe], grp = groupOf(s, f, m.zone).filter((g) => g.alive);
+    if (!f.alive || !grp.length) { lines.push(say(s, 'Ti volti, ma non c\'è più nessuno.')); checkEnd(s); return { phase: 'scene', title: 'Incontro', subtitle: '', lines, hl: s.hl, hazard: null }; }
+    const attack = (mult) => {
+      if (Math.random() < 0.45 * s.deadly * mult * (m.hurt ? 1.4 : 1)) return playerFalls(s, grp, grp.length > 1 ? `{1} e i suoi alleati ti raggiungono: non hai scampo.` : `{1} ti raggiunge e ti colpisce${weapon(f) ? ` con ${weapon(f)}` : ''}: non hai scampo.`);
+      m.hurt = true; tire(m, -15);
+      m.zone = pick(neighbors(s.arena, m.zone));
+      return say(s, `{1} ti ferisce, ma riesci a trascinarti fino a ${s.arena.zones[m.zone].name}.`, [m.id, f.id]);
+    };
+    if (key === 'combatti') {
+      const mine = might(m) * (m.ally ? 1 + 0.4 * members(s, m.ally).filter((a) => a.zone === m.zone && a.id !== m.id).length : 1);
+      const theirs = grp.reduce((x, g) => x + might(g), 0);
+      tire(m, -15);
+      if (Math.random() < mine / (mine + theirs)) {
+        kill(s, f, [m]); bump(m, 6);
+        s.hl.push({ type: 'kill', k: [m.id], d: [f.id] });
+        lines.push(say(s, `Ti lanci su {1}${weapon(m) ? ` con ${weapon(m)}` : ''}. Quando tutto finisce, sei tu ad essere in piedi.`, [m.id, f.id], [f.id]));
+        if (grp.length > 1) lines.push(say(s, 'Gli altri, vista la scena, si dileguano tra gli alberi.'));
+      } else lines.push(attack(1));
+    }
+    if (key === 'fuggi') {
+      tire(m, -15);
+      if (Math.random() < clamp(0.45 + 0.05 * m.stats.agi + m.energy / 400 - (m.hurt ? 0.15 : 0), 0.15, 0.95)) {
+        m.zone = pick(neighbors(s.arena, m.zone));
+        lines.push(say(s, `Scappi prima che {1} possa raggiungerti, fino a ${s.arena.zones[m.zone].name}.`, [m.id, f.id]));
+      } else lines.push(attack(0.8));
+    }
+    if (key === 'nasconditi') {
+      if (Math.random() < 0.3 + 0.04 * m.stats.sur) lines.push(say(s, 'Trattieni il respiro. {1} passa a un metro da te... e se ne va.', [m.id, f.id]));
+      else { lines.push(say(s, '{1} ti scopre!', [m.id, f.id])); lines.push(attack(1.1)); }
+    }
+    if (key === 'alleanza') {
+      if (Math.random() < 0.15 + 0.06 * m.stats.cha + (f.district === m.district ? 0.2 : 0)) {
+        formAlliance(s, [m, ...grp]); bump(m, 2);
+        lines.push(say(s, `Abbassi l'arma e parli. Dopo un lungo silenzio, {1} annuisce: da ora siete alleati.`, [m.id, f.id]));
+      } else { lines.push(say(s, '{1} non si fida di te.', [m.id, f.id])); lines.push(attack(0.6)); }
+    }
+    if (key === 'ruba') {
+      if (Math.random() < 0.25 + 0.05 * m.stats.agi) {
+        const it = f.items.splice(rand(f.items.length), 1)[0];
+        m.items.push(it); bump(m, 3);
+        lines.push(say(s, `Approfitti di un attimo di distrazione e sfili ${it.name} a {1}, poi sparisci.`, [m.id, f.id]));
+        m.zone = pick(neighbors(s.arena, m.zone));
+      } else lines.push(attack(0.9));
+    }
+  }
+  checkEnd(s);
+  return { phase: 'scene', title: info.title || 'Incontro', subtitle: info.text || '', lines, hl: s.hl, hazard: s.hazardNow };
+}
+
+// Oggetti usati dal giocatore in qualsiasi momento.
+export function useItem(s, cat) {
+  const m = meOf(s);
+  if (!playing(s) || !has(m, cat)) return 'Non hai questo oggetto.';
+  if (cat === 'medicina') { if (!m.hurt) return 'Non sei ferit' + may(m) + '.'; take(m, cat); m.hurt = false; return 'Ti medichi la ferita.'; }
+  if (cat === 'cibo' || cat === 'acqua') { take(m, cat); m.hunger = 0; tire(m, 10); return cat === 'cibo' ? 'Mangi con calma.' : 'Bevi a lunghi sorsi.'; }
+  return 'Questo oggetto si usa da solo, al momento giusto.';
 }

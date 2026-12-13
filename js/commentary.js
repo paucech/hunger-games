@@ -50,7 +50,7 @@ export function commentary(res, s) {
   const hl = res.hl || [];
   const alive = s.tributes.filter((t) => t.alive).length;
   const by = (type) => hl.filter((h) => h.type === type);
-  if (res.phase === 'reaping' && s.mode !== 'mentore') return L.reaping.map(([who, text]) => ({ who, text: fill(text, { n: s.tributes.length }) }));
+  if (res.phase === 'reaping' && s.mode !== 'mentore' && s.mode !== 'tributo') return L.reaping.map(([who, text]) => ({ who, text: fill(text, { n: s.tributes.length }) }));
   if (res.phase === 'reaping') {
     const best = [...s.tributes].sort((a, b) => b.score - a.score)[0];
     return [{ who: 'caesar', text: fill(L.reaping[0][1], { n: s.tributes.length }) },

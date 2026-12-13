@@ -1,6 +1,6 @@
 // Self-check del motore: tante partite casuali in ogni arena e modalità.
 import assert from 'node:assert';
-import { createGame, step, sponsor, unqueue, MAX_QUEUE, buyRumor, setOrder, priceOf, stepToward, rollStats, trainingScore, queueHazard, queueFeast, aliveList, members, MAX_ALLY, ORDERS } from '../js/engine.js';
+import { createGame, step, sponsor, playerOptions, act, resolveScene, useItem, unqueue, MAX_QUEUE, buyRumor, setOrder, priceOf, stepToward, rollStats, trainingScore, queueHazard, queueFeast, aliveList, members, MAX_ALLY, ORDERS } from '../js/engine.js';
 import { PRESETS, ARENAS } from '../js/data.js';
 import { neighbors } from '../js/arenas.js';
 
@@ -62,6 +62,40 @@ assert.ok(setOrder(m, 4, 'zona', 99), 'zona inesistente');
 assert.strictEqual(setOrder(m, 4, 'zona', 3), null);
 m.day = 10;
 assert.ok(priceOf(m, 'acqua') > 15, 'i prezzi salgono');
+
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+// Modalità Tributo: partite giocate con scelte a caso.
+{
+  const wins = {}, saves = {};
+  for (const d of ['facile', 'media', 'difficile']) {
+    wins[d] = 0; saves[d] = 0;
+    for (let r = 0; r < 300; r++) {
+      const arena = ARENAS[r % ARENAS.length];
+      const s = createGame({ tributes: PRESETS.e74.tributes, arena, mode: 'tributo', playerId: 23, difficulty: d });
+      let guard = 0;
+      while (!s.finished && guard++ < 500) {
+        const opts = playerOptions(s);
+        if (s.scenes.length) {
+          const res = resolveScene(s, pick(opts).key);
+          assert.ok(res, 'scena non risolta');
+          res.lines.forEach((l) => assert.ok(!/\{[a-z]|undefined/.test(l.text), 'segnaposto: ' + l.text));
+          continue;
+        }
+        if (opts.length) { const o = pick(opts); assert.strictEqual(act(s, o.key, o.zones ? pick(o.zones) : null), null); }
+        const res = step(s);
+        res.lines.forEach((l) => assert.ok(!/\{[a-z]|undefined/.test(l.text), 'segnaposto: ' + l.text));
+        if (Math.random() < 0.2) useItem(s, pick(['cibo', 'medicina', 'acqua']));
+      }
+      assert.ok(s.finished, 'partita Tributo bloccata');
+      assert.strictEqual(s.deathOrder.length, 23);
+      if (s.winner === 23) wins[d]++;
+      if (s.saved) saves[d]++;
+    }
+  }
+  assert.strictEqual(saves.difficile, 0, 'niente seconda possibilità in difficile');
+  assert.ok(wins.facile >= wins.difficile, JSON.stringify(wins));
+  console.log(`OK: Tributo (vittorie su 300 con scelte a caso: ${Object.entries(wins).map(([k, v]) => `${k} ${v}`).join(', ')}; seconde possibilità usate: ${Object.entries(saves).map(([k, v]) => `${k} ${v}`).join(', ')})`);
+}
 
 // Stratega: limiti di coda, un solo bersaglio, zone permesse.
 {

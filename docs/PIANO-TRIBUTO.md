@@ -1,6 +1,13 @@
-# Bozza — quarta modalità "Tributo"
+# Quarta modalità "Tributo"
 
-Stato: **idea da discutere**, nulla di implementato. Le voci segnate *(proposta)* sono scelte mie da confermare.
+Stato: **prima versione pubblicata** (v=8). Risposte del 2026-12-13:
+1. Via di mezzo tra libro-game e gestione: barre (salute, fame, energia) e inventario per vedere e usare gli oggetti; niente crafting.
+2. Nebbia sulla mappa: sì.
+3. Commentatore: sì (commenta solo ciò che il tuo tributo può vedere).
+4. Morte: definitiva in Difficile; in Media una seconda possibilità rara (25%); in Semplice una seconda possibilità al 65%. Una sola per partita.
+5. Un solo tributo umano.
+
+Le voci segnate *(proposta)* qui sotto sono ora decisioni prese.
 
 ## L'idea in una riga
 Sei tu nell'arena. Non guardi la trasmissione: vivi i Giochi in prima persona, decidi turno per turno e vedi solo quello che vede il tuo tributo.
@@ -36,7 +43,7 @@ Sei tu nell'arena. Non guardi la trasmissione: vivi i Giochi in prima persona, d
 - Il motore ha già zone, oggetti, ferite, fame, alleanze e pericoli: il tributo del giocatore diventa un'eccezione che *non* pesca un evento casuale ma esegue l'azione scelta.
 - Servono: un elenco di azioni con condizioni ed esiti, le scene di incontro, la nebbia sulla mappa, il testo in seconda persona e una schermata a scelte al posto del pulsante "Avanti".
 
-## Domande per te
+## Domande (risolte, vedi in cima)
 1. **Quanto dev'essere "gioco"?** Scelte brevi a ogni turno, come un libro-game (veloce, una partita in 10–15 minuti), oppure più gestione (barre, inventario, crafting)?
 2. **Nebbia sulla mappa** sì o no? È la cosa che più rende "sei dentro l'arena", ma nasconde lo spettacolo degli altri.
 3. **Il commentatore** resta (Caesar commenta le tue mosse) o sparisce per immersione?
