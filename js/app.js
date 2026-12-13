@@ -1,8 +1,9 @@
 // Interfaccia: schermate, cast, immagini, trasmissione, scheda tributo.
-import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=5';
-import { createGame, step, sponsor, setOrder, priceOf, rollStats, trainingScore, STATS, queueHazard, queueFeast } from './engine.js?v=5';
-import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=5';
-import { commentary, HOSTS } from './commentary.js?v=5';
+import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=6';
+import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast } from './engine.js?v=6';
+import { emblem, EMBLEMS } from './emblems.js?v=6';
+import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=6';
+import { commentary, HOSTS } from './commentary.js?v=6';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,6 +24,7 @@ let mode = saved.mode || 'spettatore';
 let arenaId = saved.arenaId || ARENAS[0].id;
 let voiceOn = !!saved.voice;
 let mentorDistrict = saved.district || 12;
+let difficulty = saved.difficulty || 'media';
 let cast = loadCast();
 let selected = null; // card su cui incollare con Ctrl+V
 let game = null, map = null, auto = false, ticker = [], frames = [], cur = { p: 0, i: 0 }, lastP = -1;
@@ -32,7 +34,7 @@ function loadCast() {
   return PRESETS.e74.tributes.map((t) => ({ ...t, img: null }));
 }
 function save() {
-  localStorage.setItem('hg-settings', JSON.stringify({ mode, arenaId, voice: voiceOn, district: mentorDistrict }));
+  localStorage.setItem('hg-settings', JSON.stringify({ mode, arenaId, voice: voiceOn, district: mentorDistrict, difficulty }));
   try { localStorage.setItem('hg-cast', JSON.stringify(cast)); } catch { alert('Spazio di salvataggio pieno: alcune immagini non verranno ricordate. Esporta il cast per non perderlo.'); }
 }
 // Valida i dati che arrivano da file importati o dal salvataggio.
@@ -61,6 +63,8 @@ function avatar(t, cls = '') {
   const style = `--dc:${dcolor(t.district)}`;
   const dead = t.alive === false ? ' dead' : '';
   if (t.img) return `<img class="av ${cls}${dead}" src="${esc(t.img)}" alt="" style="${style}">`;
+  const em = emblem(t.district);
+  if (em) return `<span class="av ini emb ${cls}${dead}" style="${style}" title="Distretto ${t.district} · ${EMBLEMS[t.district].name}">${em}</span>`;
   const ini = t.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   return `<span class="av ini ${cls}${dead}" style="${style}">${esc(ini)}</span>`;
 }
@@ -133,8 +137,10 @@ function renderSetup() {
         </div></div>`;
   }).join('')}</div></div>`).join('');
   $('#arenas').innerHTML = ARENAS.map((a) => `<button class="card ${a.id === arenaId ? 'on' : ''}" data-arena="${a.id}">${arenaSVG(a, { mini: true })}<div class="body"><h3>${a.name}</h3><p>${a.desc}</p></div></button>`).join('');
+  document.querySelectorAll('#difficulty [data-diff]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.diff === difficulty));
   renderMentor();
 }
+$('#difficulty').addEventListener('click', (e) => { const b = e.target.closest('[data-diff]'); if (b) { difficulty = b.dataset.diff; save(); renderSetup(); } });
 function renderMentor() {
   $('#mentor-pick').hidden = mode !== 'mentore';
   const ds = [...new Set(cast.map((t) => t.district))].sort((a, b) => a - b);
@@ -311,7 +317,7 @@ function startGame(tribs) {
   const arena = ARENAS.find((a) => a.id === arenaId);
   lastTribs = tribs;
   const mentorIds = mode === 'mentore' ? tribs.map((t, i) => i).filter((i) => tribs[i].district === mentorDistrict) : [];
-  game = createGame({ tributes: tribs, arena, mode, mentorIds });
+  game = createGame({ tributes: tribs, arena, mode, mentorIds, difficulty });
   picking = null;
   map = mountMap($('#map'), game, openSheet, pickZone);
   map.mark(mentorIds);
@@ -473,16 +479,24 @@ function news(res) {
     if (h.type === 'sponsor') ticker.push(`Paracadute argentato per ${game.tributes[h.ids[0]].name}`);
   }
   ticker = ticker.slice(-14);
-  $('#ticker-track').innerHTML = [...ticker].reverse().map((t) => `<span>${esc(t)}</span>`).join('');
+  const tr = $('#ticker-track');
+  tr.innerHTML = [...ticker].reverse().map((t) => `<span>${esc(t)}</span>`).join('');
+  tr.style.animationDuration = `${Math.max(20, tr.textContent.length / 9)}s`; // velocità di lettura costante
 }
 
 /* ---------- Pannello del mentore ---------- */
 const ORDER_INFO = {
-  libero: ['🎲', 'Libero'], nascondi: ['🫥', 'Nasconditi'], caccia: ['🏹', 'Caccia'], alleati: ['🤝', 'Cerca alleati'],
-  provviste: ['🍖', 'Provviste'], cornucopia: ['📯', 'Cornucopia'], zona: ['📍', 'Vai in una zona'],
+  libero: ['🎲', 'Libero', 'Si muove e agisce da solo, come gli altri tributi.'],
+  nascondi: ['🙈', 'Nasconditi', 'Cerca le zone vuote ed è difficile da trovare. Il pubblico si annoia: −2 popolarità al giorno.'],
+  caccia: ['🏹', 'Caccia', 'Va dove ci sono più avversari e attacca di più, ma rischia di più.'],
+  alleati: ['🤝', 'Cerca alleati', 'Va verso i tributi soli e prova a stringere alleanze.'],
+  provviste: ['🍖', 'Provviste', 'Va verso acqua e boschi e trova più facilmente cibo e oggetti.'],
+  cornucopia: ['📯', 'Cornucopia', 'Si avvicina alla Cornucopia, una zona per turno.'],
+  zona: ['📍', 'Spostati', 'Raggiunge la zona che scegli sulla mappa, una zona per turno. Utile per sfuggire ai pericoli annunciati.'],
 };
 let picking = null; // tributo che aspetta la scelta di una zona sulla mappa
 let panelSn = null; // istantanea mostrata: niente spoiler su morti e popolarità
+let mSel = null; // tributo selezionato nel pannello
 
 function renderMentorPanel(sn = panelSn) {
   panelSn = sn;
@@ -490,27 +504,37 @@ function renderMentorPanel(sn = panelSn) {
   $('#mentor-panel').hidden = !on;
   ['#budget', '#sponsor-target', '#sponsor-items', '#sponsor-msg'].forEach((s) => { $(s).hidden = on; });
   if (!on) return;
-  $('#mentor-panel').innerHTML = `<p class="budget">Denaro: ${game.budget} 🪙 <small>· prezzi del giorno ${game.day}</small></p>`
-    + game.mentorIds.map((id) => {
-      const t = { ...game.tributes[id], ...sn.tributes[id], pop: sn.pops[id] };
-      const target = t.order === 'zona' ? ` → ${esc(game.arena.zones[t.target].name)}` : '';
-      return `<div class="mcard ${t.alive ? '' : 'out'}">
-        <div class="thead" style="--dc:${dcolor(t.district)}">${avatar(t, 'small')}<div><b class="linkname" data-id="${t.id}">${esc(t.name)}</b><small>${t.alive ? `Ordine: ${ORDER_INFO[t.order][1]}${target}` : `† ${dayName(t.deathDay)}`}</small></div></div>
-        <div class="popbar" title="Popolarità a Capitol City"><span>Popolarità</span><span class="sbar"><i style="width:${t.pop}%"></i></span><b>${t.pop}</b></div>
-        ${t.alive && !game.finished ? `<div class="items orders">${Object.entries(ORDER_INFO).map(([k, [ic, label]]) => `<button class="ghost" data-order="${k}" data-mid="${id}" aria-pressed="${t.order === k || picking === id && k === 'zona'}">${ic} ${label}</button>`).join('')}</div>
-        <div class="items">${SPONSORS.map((sp) => `<button class="ghost" data-msp="${sp.key}" data-mid="${id}" ${game.budget < priceOf(game, sp.key) ? 'disabled' : ''}>${sp.icon} ${sp.name} <small>${priceOf(game, sp.key)}</small></button>`).join('')}</div>` : ''}
-      </div>`;
-    }).join('') + `<p class="msg" id="mentor-msg">${picking !== null ? '📍 Clicca una zona sulla mappa.' : 'Gli ordini valgono dal prossimo turno, finché non li cambi.'}</p>`;
+  const view = (id) => ({ ...game.tributes[id], ...sn.tributes[id], pop: sn.pops[id] });
+  if (!game.mentorIds.includes(mSel)) mSel = game.mentorIds.find((id) => view(id).alive) ?? game.mentorIds[0];
+  const t = view(mSel);
+  const live = t.alive && !game.finished;
+  const target = t.order === 'zona' ? ` → ${esc(game.arena.zones[t.target].name)}` : '';
+  const chips = game.mentorIds.map((id) => {
+    const x = view(id);
+    return `<button class="mchip ${id === mSel ? 'on' : ''} ${x.alive ? '' : 'out'}" data-sel="${id}">${avatar(x, 'small')}<span>${esc(x.name)}<small>${x.alive ? `📣 ${x.pop}` : '† caduto'}</small></span></button>`;
+  }).join('');
+  const sec = (title, body) => `<section class="msec"><h4>${title}</h4>${body}</section>`;
+  $('#mentor-panel').innerHTML = `<div class="mtop"><span class="money">💰 ${game.budget}</span><small>Giorno ${game.day} · i prezzi salgono ogni giorno</small></div>
+    <div class="mchips">${chips}</div>
+    ${!live ? `<p class="hint">${t.alive ? 'I Giochi sono finiti.' : `${esc(t.name)} è caduto (${dayName(t.deathDay)}).`}</p>` : `
+    <div class="popbar" title="Più è alta, più denaro ricevi ogni mattina"><span>Popolarità</span><span class="sbar"><i style="width:${t.pop}%"></i></span><b>${t.pop}</b></div>
+    ${sec('🧭 Ordine', `<div class="orders">${Object.entries(ORDER_INFO).map(([k, [ic, label]]) => `<button class="ghost" data-order="${k}" aria-pressed="${picking === mSel ? k === 'zona' : t.order === k}">${ic} ${label}</button>`).join('')}</div>
+      <p class="odesc"><b>${ORDER_INFO[t.order][1]}${target}</b> — ${ORDER_INFO[t.order][2]}</p>`)}
+    ${sec('🪂 Sponsor', `<div class="spgrid">${SPONSORS.map((sp) => `<button class="ghost" data-msp="${sp.key}" ${game.budget < priceOf(game, sp.key) ? 'disabled' : ''}><span>${sp.icon} ${sp.name}</span><small>💰 ${priceOf(game, sp.key)}</small></button>`).join('')}</div>`)}`}
+    ${sec('👂 Voce di corridoio', game.rumor ? `<p class="rumor">«${esc(game.rumor)}»</p>`
+      : `<p class="hint">Un informatore di Capitol City ti dice cosa preparano gli Strateghi per il prossimo turno.</p><button class="ghost" data-rumor ${game.finished || game.budget < rumorPrice(game) ? 'disabled' : ''}>Paga l'informatore · 💰 ${rumorPrice(game)}</button>`)}
+    <p class="msg" id="mentor-msg">${picking !== null ? '📍 Clicca una zona sulla mappa.' : ''}</p>`;
 }
 
 $('#mentor-panel').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || !game) return;
-  const id = +b.dataset.mid;
   let msg = '';
-  if (b.dataset.order === 'zona') { picking = id; $('#map').classList.add('picking'); }
-  else if (b.dataset.order) { picking = null; $('#map').classList.remove('picking'); msg = setOrder(game, id, b.dataset.order) || ''; }
-  if (b.dataset.msp) msg = sponsor(game, id, b.dataset.msp) || `Inviato! Il paracadute arriverà a ${game.tributes[id].name} al prossimo turno.`;
+  if (b.dataset.sel) { mSel = +b.dataset.sel; picking = null; $('#map').classList.remove('picking'); }
+  if (b.dataset.order === 'zona') { picking = mSel; $('#map').classList.add('picking'); }
+  else if (b.dataset.order) { picking = null; $('#map').classList.remove('picking'); msg = setOrder(game, mSel, b.dataset.order) || ''; }
+  if (b.dataset.msp) msg = sponsor(game, mSel, b.dataset.msp) || `Inviato! Il paracadute arriverà a ${game.tributes[mSel].name} al prossimo turno.`;
+  if (b.hasAttribute('data-rumor')) msg = buyRumor(game).error || '';
   renderMentorPanel();
   if (msg) $('#mentor-msg').textContent = msg;
 });
@@ -621,7 +645,7 @@ function renderSide(sn) {
   const all = sn.tributes.map((t) => vt(sn, t.id));
   const alive = all.filter((t) => t.alive);
   $('#alive-count').textContent = `${alive.length}/${all.length} in vita`;
-  $('#budget').textContent = mode === 'mentore' ? `Budget: ${game.budget} 🪙` : 'Sponsor illimitati';
+  $('#budget').textContent = 'Sponsor illimitati';
   renderMentorPanel(sn);
   const targets = alive.filter((t) => game.tributes[t.id].alive);
   const curT = $('#sponsor-target').value;
@@ -666,9 +690,9 @@ function openSheet(id) {
     <div class="sheet-head" style="--dc:${dcolor(t.district)}">${avatar(t)}<div><h3>${esc(t.name)}</h3>
       <p>Distretto ${t.district}${t.alive ? ` · 📍 ${esc(game.arena.zones[t.zone].name)}` : ''}</p><div class="chips">${chips}</div></div></div>
     <div class="sheet-body">
-      <div class="stats"><div><b>${t.kills}</b><small>uccisioni</small></div><div><b>${days}</b><small>giorni nell'arena</small></div><div><b>${t.score}</b><small>voto degli Strateghi</small></div></div>
-      <h4>Caratteristiche</h4>${STATS.map((k) => `<div class="srow"><span>${STAT_LABEL[k]}</span><span class="sbar"><i style="width:${t.stats[k] * 10}%"></i></span><b>${t.stats[k]}</b></div>`).join('')}
-      <div class="srow"><span>📣 Popolarità</span><span class="sbar"><i style="width:${sn.pops[id]}%"></i></span><b>${sn.pops[id]}</b></div>
+      <div class="stats"><div><b>${t.kills}</b><small>uccisioni</small></div><div><b>${days}</b><small>giorni nell'arena</small></div>${mode === 'mentore' ? `<div><b>${t.score}</b><small>voto degli Strateghi</small></div>` : `<div><b>${t.items.length}</b><small>oggetti</small></div>`}</div>
+      ${mode === 'mentore' ? `<h4>Caratteristiche</h4>${STATS.map((k) => `<div class="srow"><span>${STAT_LABEL[k]}</span><span class="sbar"><i style="width:${t.stats[k] * 10}%"></i></span><b>${t.stats[k]}</b></div>`).join('')}
+      <div class="srow"><span>📣 Popolarità</span><span class="sbar"><i style="width:${sn.pops[id]}%"></i></span><b>${sn.pops[id]}</b></div>` : ''}
       <h4>Inventario</h4><div class="inv">${t.items.length ? t.items.map((i) => `<span>${ICONS[i.cat]} ${esc(i.name)}</span>`).join('') : '<span class="hint">Vuoto</span>'}</div>
       ${t.alive ? `<h4>Alleati</h4><div class="inv">${allies.length ? allies.map((a) => `<span class="linkname" data-id="${a.id}">${esc(a.name)}</span>`).join('') : '<span class="hint">Nessuno: combatte da solo</span>'}</div>` : ''}
       ${t.victims.length ? `<h4>Vittime</h4><div class="inv">${t.victims.map((v) => `<span class="linkname" data-id="${v}">† ${esc(game.tributes[v].name)}</span>`).join('')}</div>` : ''}

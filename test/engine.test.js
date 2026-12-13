@@ -1,6 +1,6 @@
 // Self-check del motore: tante partite casuali in ogni arena e modalità.
 import assert from 'node:assert';
-import { createGame, step, sponsor, setOrder, priceOf, stepToward, rollStats, trainingScore, queueHazard, queueFeast, aliveList, members, MAX_ALLY, ORDERS } from '../js/engine.js';
+import { createGame, step, sponsor, buyRumor, setOrder, priceOf, stepToward, rollStats, trainingScore, queueHazard, queueFeast, aliveList, members, MAX_ALLY, ORDERS } from '../js/engine.js';
 import { PRESETS, ARENAS } from '../js/data.js';
 import { neighbors } from '../js/arenas.js';
 
@@ -74,6 +74,36 @@ for (let r = 0; r < 600; r++) {
   if (s.winner === 1) wWeak++;
 }
 assert.ok(wStrong > wWeak * 2 && wStrong > 25, `forte ${wStrong} vittorie, debole ${wWeak}`);
+const plain = createGame({ tributes: PRESETS.e74.tributes, arena: ARENAS[0], mode: 'spettatore' });
+assert.ok(plain.tributes.every((t) => Object.values(t.stats).every((v) => v === 5)), 'fuori dal Mentore le caratteristiche sono neutre');
+// Difficoltà: più morti per turno da facile a difficile; le voci di corridoio dicono il vero.
+const avgDays = {};
+for (const d of ['facile', 'media', 'difficile']) {
+  let tot = 0;
+  for (let r = 0; r < 300; r++) {
+    const s = createGame({ tributes: PRESETS.e74.tributes, arena: ARENAS[r % ARENAS.length], mode: 'spettatore', difficulty: d });
+    while (!s.finished) step(s);
+    assert.strictEqual(s.deathOrder.length, 23);
+    tot += s.day;
+  }
+  avgDays[d] = tot / 300;
+}
+assert.ok(avgDays.facile > avgDays.media && avgDays.media > avgDays.difficile, JSON.stringify(avgDays));
+let checked = 0;
+for (let r = 0; r < 200; r++) {
+  const s = createGame({ tributes: PRESETS.e74.tributes, arena: ARENAS[r % ARENAS.length], mode: 'mentore', mentorIds: [22, 23] });
+  s.budget = 1e6;
+  while (!s.finished) {
+    const told = ['fallen', 'night'].includes(s.next) && s.upcoming?.type === 'hazard' ? s.arena.hazards[s.upcoming.index].name : null;
+    if (told) assert.ok(buyRumor(s).text.includes(told));
+    while (s.next !== 'day' && !s.finished) step(s); // la voce comprata di notte vale per il giorno dopo
+    if (s.finished) break;
+    const res = step(s);
+    if (told && !s.ending) { assert.ok(res.title.includes(told), `voce falsa: ${told} / ${res.title}`); checked++; }
+  }
+}
+assert.ok(checked > 50);
+console.log(`OK: difficoltà (giorni medi ${Object.entries(avgDays).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')}), ${checked} voci verificate`);
 console.log(`OK: caratteristiche (forte ${wStrong} vittorie su 600, debole ${wWeak})`);
 console.log(`OK: ${games} partite, ${(days / games).toFixed(1)} giorni di media, ${seenTexts.size} frasi diverse viste, alleanze ${alliances}, tradimenti ${betrayals}`);
 

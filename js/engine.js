@@ -1,8 +1,8 @@
 // Motore di simulazione: puro, senza DOM (testabile con node).
 // Novità v2: zone e spostamenti, alleanze reali, pericoli localizzati, cronologia e momenti salienti.
-import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=5';
-import { WEAPONS, SPONSORS } from './data.js?v=5';
-import { neighbors } from './arenas.js?v=5';
+import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=6';
+import { WEAPONS, SPONSORS } from './data.js?v=6';
+import { neighbors } from './arenas.js?v=6';
 
 const rand = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[rand(a.length)];
@@ -26,6 +26,9 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 /* ---------- Caratteristiche, addestramento, intervista ---------- */
 export const STATS = ['str', 'agi', 'sur', 'cha'];
 export const ORDERS = ['libero', 'nascondi', 'caccia', 'alleati', 'provviste', 'cornucopia', 'zona'];
+// Difficoltà: moltiplica la probabilità di ogni morte (uccisioni, pericoli, ferite, fame).
+export const DIFFICULTY = { facile: 0.55, media: 1, difficile: 1.6 };
+const NEUTRAL = { str: 5, agi: 5, sur: 5, cha: 5 };
 export const ANGLES = { umile: 5, spietato: 8, affascinante: 15, ribelle: 20, innamorati: 25 }; // bonus di popolarità
 
 export function rollStats(district) {
@@ -44,11 +47,12 @@ const power = (t) => 1 + 0.08 * (t.stats.str + t.stats.agi) / 2;
 const avg = (l, f) => l.reduce((x, t) => x + f(t), 0) / l.length;
 const givesSupply = (e) => (e.give || []).some(([i, cat]) => i === 0 && cat !== 'arma');
 
-export function createGame({ tributes, arena, mode, mentorIds = [] }) {
+export function createGame({ tributes, arena, mode, mentorIds = [], difficulty = 'media' }) {
   return {
-    mode, arena, mentorIds,
+    mode, arena, mentorIds, deadly: DIFFICULTY[difficulty] ?? 1, upcoming: null, rumor: null,
     tributes: tributes.map((t, i) => {
-      const stats = t.stats || rollStats(t.district);
+      // Le caratteristiche contano solo in Mentore: altrove tutti valgono 5, che rende neutri i moltiplicatori.
+      const stats = t.stats || (mode === 'mentore' ? rollStats(t.district) : { ...NEUTRAL });
       const score = t.score ?? trainingScore(stats);
       return {
         id: i, name: t.name, district: t.district, gender: t.gender, img: t.img || null,
@@ -91,6 +95,36 @@ export function setOrder(s, id, order, target = null) {
   return null;
 }
 
+// Voce di corridoio: rivela cosa preparano gli Strateghi per il prossimo turno.
+export const rumorPrice = (s) => Math.round(20 * (1 + 0.08 * s.day));
+export function buyRumor(s) {
+  if (s.mode !== 'mentore' || s.finished) return { error: 'Non disponibile.' };
+  if (s.rumor) return { text: s.rumor };
+  const cost = rumorPrice(s);
+  if (s.budget < cost) return { error: 'Denaro insufficiente.' };
+  s.budget -= cost;
+  const u = s.upcoming, when = 'domani';
+  if (u?.type === 'hazard') {
+    const h = s.arena.hazards[u.index];
+    const where = u.zones ? u.zones.map((z) => s.arena.zones[z].name).join(' e ') : 'tutta l\'arena';
+    s.rumor = `Gli Strateghi stanno preparando «${h.name}» ${when}: colpirà ${where}.`;
+  } else if (u?.type === 'feast') s.rumor = `${when[0].toUpperCase() + when.slice(1)} gli Strateghi annunceranno un banchetto alla Cornucopia.`;
+  else s.rumor = 'Nella sala di controllo è tutto tranquillo: domani nessun pericolo in programma.';
+  return { text: s.rumor };
+}
+
+// Decide già al termine di un giorno l'evento del giorno dopo, così le voci di corridoio dicono il vero.
+function planNext(s) {
+  s.upcoming = null;
+  const day = s.day + 1;
+  if (s.mode !== 'stratega' && !s.feastDone && day >= 3 && Math.random() < 0.3) s.upcoming = { type: 'feast' };
+  else if (day >= 12 || (day >= 2 && Math.random() < 0.25)) {
+    const index = rand(s.arena.hazards.length), h = s.arena.hazards[index];
+    const all = s.arena.zones.map((z) => z.id).filter((id) => id !== 0);
+    s.upcoming = { type: 'hazard', index, zones: day >= 12 ? null : (h.zones || shuffle(all).slice(0, 1 + rand(2))) };
+  }
+}
+
 // Azioni dello Stratega: avvengono al prossimo giorno/notte.
 export const queueHazard = (s, index) => s.queue.push({ type: 'hazard', index });
 export const queueFeast = (s) => { if (!s.feastDone && !s.queue.some((q) => q.type === 'feast')) s.queue.push({ type: 'feast' }); };
@@ -131,11 +165,7 @@ export function step(s) {
     title = s.label = `${phase === 'day' ? 'Giorno' : 'Notte'} ${s.day}`;
     move(s);
     lines = deliver(s);
-    let q = s.queue.shift();
-    if (!q && phase === 'day') {
-      if (s.mode !== 'stratega' && !s.feastDone && s.day >= 3 && Math.random() < 0.3) q = { type: 'feast' };
-      else if (s.day >= 12 || (s.day >= 2 && Math.random() < 0.25)) q = { type: 'hazard', index: rand(s.arena.hazards.length) };
-    }
+    const q = s.queue.shift() || s.upcoming;
     const pool = phase === 'day' ? DAY : NIGHT;
     const opts = { status: true, isDay: phase === 'day' };
     if (q?.type === 'feast' && !s.feastDone) {
@@ -151,7 +181,7 @@ export function step(s) {
       const h = s.arena.hazards[q.index];
       title = s.label = `${title} — ${h.name}`;
       subtitle = h.intro;
-      const { lines: hl, hit } = hazard(s, h, s.day >= 12);
+      const { lines: hl, hit } = hazard(s, h, s.day >= 12, q.zones);
       lines.push(...hl, ...round(s, pool, aliveList(s).filter((t) => !hit.includes(t)), opts));
     } else {
       lines.push(...round(s, pool, aliveList(s), opts));
@@ -176,6 +206,7 @@ export function step(s) {
     s.next = null;
   }
   if (['bloodbath', 'day', 'night'].includes(phase)) updatePop(s, phase);
+  if (phase === 'bloodbath' || phase === 'day') { s.rumor = null; planNext(s); } // una voce al giorno, sul giorno dopo
   if (!s.ending && aliveList(s).length <= 1 && phase !== 'reaping') {
     s.ending = true;
     if (s.next !== 'fallen' && s.next !== 'end') s.next = s.fallenSince.length ? 'fallen' : 'end';
@@ -326,11 +357,11 @@ function status(s, t, aliveCount, isDay) {
   const line = (key, dead) => log(s, { text: fmt(s, STATUS[key], [t]), ids: [t.id], dead: dead ? [t.id] : [] });
   if (t.hurt) {
     if (take(t, 'medicina')) { t.hurt = false; return line('cure'); }
-    if (aliveCount > 1 && Math.random() < 0.2 * (1.3 - 0.06 * t.stats.sur)) { kill(s, t, []); s.hl.push({ type: 'death', d: [t.id], cause: 'ferite' }); return line('woundsDie', true); }
+    if (aliveCount > 1 && Math.random() < 0.2 * s.deadly * (1.3 - 0.06 * t.stats.sur)) { kill(s, t, []); s.hl.push({ type: 'death', d: [t.id], cause: 'ferite' }); return line('woundsDie', true); }
   }
   if (isDay) t.hunger++;
   if (t.hunger >= 2 && (take(t, 'cibo') || take(t, 'acqua'))) { t.hunger = 0; return line('eat'); }
-  if (t.hunger >= 4 && aliveCount > 1 && Math.random() < 0.2 * (t.hunger - 3) * (1.3 - 0.06 * t.stats.sur)) { kill(s, t, []); s.hl.push({ type: 'death', d: [t.id], cause: 'stenti' }); return line('starve', true); }
+  if (t.hunger >= 4 && aliveCount > 1 && Math.random() < 0.2 * s.deadly * (t.hunger - 3) * (1.3 - 0.06 * t.stats.sur)) { kill(s, t, []); s.hl.push({ type: 'death', d: [t.id], cause: 'stenti' }); return line('starve', true); }
   return null;
 }
 
@@ -375,12 +406,12 @@ function factor(e, a, ps) {
   let f = 1;
   if (e.d.length) {
     const k = e.k.map((i) => ps[i]), v = e.d.map((i) => ps[i]);
-    f *= k.length ? avg(k, power) / avg(v, power) : 1 / avg(v, (t) => 1 + 0.1 * t.stats.sur);
+    f *= k.length ? avg(k, power) / avg(v, power) : 1 / avg(v, (t) => 1 + 0.1 * (t.stats.sur - 5));
     if (v.some((t) => t.angle === 'umile')) f *= 0.8;
     if (k.some((t) => t.angle === 'spietato')) f *= 1.2;
   }
-  if (givesSupply(e)) f *= 1 + 0.1 * a.stats.sur;
-  if (e.ally) f *= (1 + 0.1 * a.stats.cha) * (a.angle === 'affascinante' ? 1.5 : a.angle === 'spietato' ? 0.6 : 1);
+  if (givesSupply(e)) f *= 1 + 0.1 * (a.stats.sur - 5);
+  if (e.ally) f *= (1 + 0.1 * (a.stats.cha - 5)) * (a.angle === 'affascinante' ? 1.5 : a.angle === 'spietato' ? 0.6 : 1);
   if (a.order === 'nascondi' && e.n > 1) f *= 0.25;
   if (a.order === 'caccia') f *= (e.k.includes(0) ? 2.5 : 1) * (e.d.includes(0) ? 1.2 : 1);
   if (a.order === 'alleati' && e.ally) f *= 4;
@@ -408,7 +439,7 @@ function round(s, pool, list, { status: withStatus, isDay }) {
       const ps = e.n > 1 ? partners(e, a, others) : [];
       if (ps) cands.push([e, ps]);
     }
-    const weights = cands.map(([e, ps]) => e.wt * (e.d.length ? lethal : 1) * factor(e, a, [a, ...ps]));
+    const weights = cands.map(([e, ps]) => e.wt * (e.d.length ? lethal * s.deadly : 1) * factor(e, a, [a, ...ps]));
     let r = Math.random() * weights.reduce((x, y) => x + y, 0);
     const [e, ps] = cands[weights.findIndex((w) => (r -= w) < 0)] || cands[0];
     ps.forEach((p) => used.add(p.id));
@@ -435,9 +466,9 @@ function apply(s, e, ps) {
   return log(s, { text, ids: ps.map((p) => p.id), dead: e.d.map((i) => ps[i].id) });
 }
 
-function hazard(s, h, endgame) {
+function hazard(s, h, endgame, planned) {
   const all = s.arena.zones.map((z) => z.id).filter((id) => id !== 0);
-  let zs = endgame ? all : (h.zones || shuffle(all).slice(0, 1 + rand(2)));
+  let zs = endgame ? all : (planned || h.zones || shuffle(all).slice(0, 1 + rand(2)));
   const alive = aliveList(s);
   const rebel = alive.find((t) => t.angle === 'ribelle' && t.zone !== 0);
   if (rebel && !zs.includes(rebel.zone) && Math.random() < 0.5) zs = [...zs, rebel.zone]; // gli Strateghi puntano i ribelli
@@ -450,7 +481,7 @@ function hazard(s, h, endgame) {
   const dead = [];
   const lines = hit.map((t) => {
     let line;
-    if (aliveList(s).length > 1 && Math.random() < (endgame ? 0.5 : 0.4) * (1.3 - 0.06 * t.stats.agi)) {
+    if (aliveList(s).length > 1 && Math.random() < Math.min(0.9, (endgame ? 0.5 : 0.4) * s.deadly * (1.3 - 0.06 * t.stats.agi))) {
       if (take(t, 'kit')) line = { text: fmt(s, STATUS.kitSave, [t]), ids: [t.id] };
       else { kill(s, t, []); dead.push(t.id); line = { text: fmt(s, pick(h.die), [t]), ids: [t.id], dead: [t.id] }; }
     } else {
