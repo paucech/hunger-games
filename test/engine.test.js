@@ -185,3 +185,4 @@ for (const [f, src] of sources) {
 }
 assert.strictEqual(versions.size, 1, 'versioni diverse: ' + [...versions]);
 console.log('OK: versione file', [...versions][0]);
+await import('./editions.test.js');

@@ -1,8 +1,9 @@
 // Motore di simulazione: puro, senza DOM (testabile con node).
 // Novità v2: zone e spostamenti, alleanze reali, pericoli localizzati, cronologia e momenti salienti.
-import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=11';
-import { WEAPONS, SPONSORS } from './data.js?v=11';
-import { neighbors } from './arenas.js?v=11';
+import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=13';
+import { WEAPONS, SPONSORS } from './data.js?v=13';
+import { neighbors } from './arenas.js?v=13';
+import { DEFAULT_PHASES, phaseLabel, HAZARD_LEVELS, feastReady } from './editions.js?v=13';
 
 const rand = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[rand(a.length)];
@@ -12,6 +13,10 @@ const FACTION_NAMES = ['Le Ombre', 'I Lupi', 'Il Patto della Ghiandaia', 'Gli Es
   'Gli Spettri', 'Il Patto di Sangue', 'Le Volpi', 'I Sopravvissuti', 'La Fratellanza', 'Gli Invisibili', 'I Corvi', 'Le Spine'];
 const CAREERS = [1, 2, 4];
 export const MAX_ALLY = 6;
+const CLOSING = 15; // dal giorno 15 l'arena si restringe verso la Cornucopia: la partita finisce sempre
+const FALLBACK = { t: '{0} sopravvive a un altro turno.', n: 1, k: [], d: [], wt: 1 };
+// Senza pericoli automatici l'arena che si chiude uccide da sé: anche un'edizione senza eventi fatali finisce.
+const CLOSING_DEATH = { t: 'Le barriere dell\'arena si stringono e {0} non trova più scampo.', n: 1, k: [], d: [0], wt: 0.15 };
 
 export const aliveList = (s) => s.tributes.filter((t) => t.alive);
 export const members = (s, fid) => s.tributes.filter((t) => t.alive && t.ally === fid);
@@ -47,8 +52,11 @@ const power = (t) => 1 + 0.08 * (t.stats.str + t.stats.agi) / 2;
 const avg = (l, f) => l.reduce((x, t) => x + f(t), 0) / l.length;
 const givesSupply = (e) => (e.give || []).some(([i, cat]) => i === 0 && cat !== 'arma');
 
-export function createGame({ tributes, arena, mode, mentorIds = [], difficulty = 'media', playerId = null }) {
+export function createGame({ tributes, arena, mode, mentorIds = [], difficulty = 'media', playerId = null, events = null, phases = null, hazards = null }) {
+  const off = hazards?.off || [];
   return {
+    events: { bloodbath: BLOODBATH, day: DAY, night: NIGHT, feast: FEAST, ...events }, phases: { ...DEFAULT_PHASES, ...phases },
+    hazardChance: Object.hasOwn(HAZARD_LEVELS, hazards?.level ?? '') ? HAZARD_LEVELS[hazards.level] : HAZARD_LEVELS.normal, hazardOn: arena.hazards.map((_, i) => i).filter((i) => !off.includes(`${arena.id}:${i}`)),
     mode, arena, mentorIds, deadly: DIFFICULTY[difficulty] ?? 1, upcoming: null, rumor: null,
     player: mode === 'tributo' ? playerId : null, scenes: [], choice: null, saveChance: SAVE_CHANCE[difficulty] ?? 0.25, saved: false,
     tributes: tributes.map((t, i) => {
@@ -118,9 +126,9 @@ export function buyRumor(s) {
 function planNext(s) {
   s.upcoming = null;
   const day = s.day + 1;
-  if (s.mode !== 'stratega' && !s.feastDone && day >= 3 && Math.random() < 0.3) s.upcoming = { type: 'feast' };
-  else if (day >= 12 || (day >= 2 && Math.random() < 0.25)) {
-    const index = rand(s.arena.hazards.length), h = s.arena.hazards[index];
+  if (s.mode !== 'stratega' && feastReady(s.events.feast) && !s.feastDone && day >= 3 && Math.random() < 0.3) s.upcoming = { type: 'feast' };
+  else if (s.hazardOn.length && s.hazardChance > 0 && (day >= 12 || (day >= 2 && Math.random() < s.hazardChance))) {
+    const index = pick(s.hazardOn), h = s.arena.hazards[index];
     const all = s.arena.zones.map((z) => z.id).filter((id) => id !== 0);
     s.upcoming = { type: 'hazard', index, zones: day >= 12 ? null : (h.zones || shuffle(all).slice(0, 1 + rand(2))) };
   }
@@ -133,6 +141,7 @@ export const allowedZones = (s, index) => s.arena.hazards[index].zones || s.aren
 export function queueHazard(s, index, { zone = null, target = null } = {}) {
   const h = s.arena.hazards[index];
   if (!h || s.finished) return 'Pericolo non valido.';
+  if (!s.hazardOn.includes(index)) return 'Pericolo disattivato in questa edizione.';
   if (s.queue.filter((q) => q.type === 'hazard').length >= MAX_QUEUE) return `Al massimo ${MAX_QUEUE} pericoli per turno.`;
   if (target !== null) {
     if (s.targetUsed) return 'Hai già preso di mira un tributo in questa edizione.';
@@ -146,7 +155,11 @@ export function unqueue(s, i) {
   const [q] = s.queue.splice(i, 1);
   if (q?.target !== null && q?.target !== undefined) s.targetUsed = false;
 }
-export const queueFeast = (s) => { if (!s.feastDone && !s.queue.some((q) => q.type === 'feast')) s.queue.push({ type: 'feast' }); };
+export function queueFeast(s) {
+  if (!feastReady(s.events.feast)) return 'Questa edizione non ha eventi adatti al banchetto.';
+  if (!s.feastDone && !s.queue.some((q) => q.type === 'feast')) s.queue.push({ type: 'feast' });
+  return null;
+}
 
 export function step(s) {
   const phase = s.next;
@@ -154,12 +167,12 @@ export function step(s) {
   s.hl = [];
   if (phase !== 'fallen') s.hazardNow = null;
   if (phase === 'reaping') {
-    title = 'La Mietitura';
+    title = phaseLabel(s.phases, 'reaping', 0);
     subtitle = 'I tributi sono stati scelti. Che la fortuna sia sempre a vostro favore.';
     lines = s.tributes.map((t) => ({ text: `{0} — Distretto ${t.district}`, ids: [t.id] }));
     s.next = 'bloodbath';
   } else if (phase === 'bloodbath') {
-    title = s.label = 'Il bagno di sangue';
+    title = s.label = phaseLabel(s.phases, 'bloodbath', 0);
     subtitle = 'Suona il gong. I tributi si lanciano verso la Cornucopia.';
     const lovers = s.tributes.filter((t) => t.angle === 'innamorati');
     if (lovers.length >= 2) {
@@ -171,7 +184,7 @@ export function step(s) {
       formAlliance(s, careers.slice(0, MAX_ALLY));
       lines.push(log(s, { text: `I Favoriti dei distretti ${[...new Set(careers.map((c) => c.district))].join(', ')} si schierano insieme alla Cornucopia.`, ids: careers.slice(0, MAX_ALLY).map((c) => c.id) }));
     }
-    lines.push(...deliver(s), ...round(s, BLOODBATH, aliveList(s), {}));
+    lines.push(...deliver(s), ...round(s, s.events.bloodbath, aliveList(s), {}));
     // Chi non è Favorito scappa nei dintorni; i Favoriti si accampano alla Cornucopia.
     aliveList(s).forEach((t) => { if (t.id !== s.player && !CAREERS.includes(t.district) && Math.random() < 0.85) t.zone = pick(neighbors(s.arena, 0)); });
     lines.push(...playerBloodbath(s));
@@ -184,13 +197,13 @@ export function step(s) {
       giftPlayer(s);
     }
     playerPre(s);
-    title = s.label = `${phase === 'day' ? 'Giorno' : 'Notte'} ${s.day}`;
+    title = s.label = phaseLabel(s.phases, phase, s.day);
     move(s);
     lines = deliver(s);
     const qs = s.queue.splice(0);
     // L'evento pianificato (quello svelato dalle voci di corridoio) cade solo di giorno, e una volta sola.
     if (phase === 'day' && s.upcoming) { if (!qs.length) qs.push(s.upcoming); s.upcoming = null; }
-    const pool = phase === 'day' ? DAY : NIGHT;
+    const pool = s.events[phase];
     const opts = { status: true, isDay: phase === 'day' };
     const hit = new Set(), names = [];
     for (const q of qs.filter((x) => x.type === 'hazard')) {
@@ -208,20 +221,20 @@ export function step(s) {
     const rest = () => aliveList(s).filter((t) => !hit.has(t));
     if (qs.some((x) => x.type === 'feast') && !s.feastDone) {
       s.feastDone = true;
-      title = s.label = `${title} — Il banchetto`;
+      title = s.label = `${title} — ${phaseLabel(s.phases, 'feast', s.day)}`;
       subtitle = 'Gli Strateghi annunciano un banchetto alla Cornucopia: ognuno troverà ciò di cui ha più bisogno.';
       s.hl.push({ type: 'feast' });
       const [go, stay] = [[], []];
       rest().filter((t) => t.id !== s.player).forEach((t) => (Math.random() < 0.6 ? go : stay).push(t));
       go.forEach((t) => { t.zone = 0; });
-      lines.push(...round(s, FEAST, go, {}), ...round(s, pool, stay.filter((t) => t.alive), opts));
+      lines.push(...round(s, s.events.feast, go, {}), ...round(s, pool, stay.filter((t) => t.alive), opts));
     } else {
       lines.push(...round(s, pool, rest(), opts));
     }
     lines.push(...playerTurn(s, phase));
     s.next = phase === 'day' ? 'fallen' : 'day';
   } else if (phase === 'fallen') {
-    title = 'Colpi di cannone';
+    title = phaseLabel(s.phases, 'fallen', s.day);
     const n = s.fallenSince.length;
     subtitle = n ? `${n} ${n === 1 ? 'colpo' : 'colpi'} di cannone ${n === 1 ? 'risuona' : 'risuonano'} nell'arena.` : 'Nessun colpo di cannone oggi.';
     lines = s.fallenSince.map((id) => ({ text: `{0} — Distretto ${s.tributes[id].district}`, ids: [id] }));
@@ -332,7 +345,7 @@ function move(s) {
     const me = group.find((g) => g.id === s.player);
     if (me) { group.forEach((g) => { g.zone = me.zone; }); continue; }
     const leader = group.find((g) => g.order !== 'libero') || t;
-    let zone = orderZone(s, leader);
+    let zone = s.day >= CLOSING ? stepToward(s.arena, leader.zone, 0) : orderZone(s, leader); // l'arena si restringe
     if (zone === null) {
       zone = leader.zone;
       if (Math.random() < (endgame ? 0.6 : 0.45)) {
@@ -464,7 +477,8 @@ function round(s, pool, list, { status: withStatus, isDay }) {
   list = list.filter((t) => t.id !== s.player); // il giocatore agisce con le sue scelte
   // Chi si nasconde viene trovato solo il 40% delle volte.
   const used = new Set(list.filter((t) => t.order === 'nascondi' && Math.random() < 0.6).map((t) => `h${t.id}`));
-  const lethal = 1 + 0.2 * s.day;
+  if (s.day >= CLOSING && (!s.hazardOn.length || !s.hazardChance)) pool = [...pool, CLOSING_DEATH];
+  const lethal = (1 + 0.2 * s.day) * (s.day >= CLOSING ? 1 + 0.3 * (s.day - CLOSING + 1) : 1);
   for (const a of shuffle(list)) {
     if (used.has(a.id) || !a.alive) continue;
     used.add(a.id);
@@ -482,7 +496,7 @@ function round(s, pool, list, { status: withStatus, isDay }) {
     }
     const weights = cands.map(([e, ps]) => e.wt * (e.d.length ? lethal * s.deadly : 1) * factor(e, a, [a, ...ps]));
     let r = Math.random() * weights.reduce((x, y) => x + y, 0);
-    const [e, ps] = cands[weights.findIndex((w) => (r -= w) < 0)] || cands[0];
+    const [e, ps] = cands[weights.findIndex((w) => (r -= w) < 0)] || cands[0] || [FALLBACK, []]; // rete di sicurezza
     ps.forEach((p) => used.add(p.id));
     lines.push(apply(s, e, [a, ...ps]));
   }

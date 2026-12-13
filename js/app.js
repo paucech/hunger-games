@@ -1,17 +1,26 @@
 // Interfaccia: schermate, cast, immagini, trasmissione, scheda tributo.
-import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=11';
-import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE, playing, playerOptions, act, resolveScene, sceneInfo, useItem, atZone } from './engine.js?v=11';
-import { neighbors } from './arenas.js?v=11';
-import { emblem, EMBLEMS } from './emblems.js?v=11';
-import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=11';
-import { commentary, HOSTS } from './commentary.js?v=11';
+import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=13';
+import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE, playing, playerOptions, act, resolveScene, sceneInfo, useItem, atZone } from './engine.js?v=13';
+import { neighbors } from './arenas.js?v=13';
+import { emblem, EMBLEMS } from './emblems.js?v=13';
+import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=13';
+import { commentary, HOSTS } from './commentary.js?v=13';
+import { pools, health, phaseLabel, feastReady } from './editions.js?v=13';
+import { listEditions, currentEdition, setCurrent, cropImage } from './store.js?v=13';
+import { openSettings } from './settings.js?v=13';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dcolor = (d) => DISTRICT_COLORS[(d - 1) % 12];
 const fcolor = (fid) => FACTION_COLORS[(fid - 1) % FACTION_COLORS.length];
 const ICONS = Object.fromEntries(SPONSORS.map((s) => [s.key, s.icon]));
-const dayName = (d) => (d ? `giorno ${d}` : 'bagno di sangue');
+// Già pronto per l'HTML: i nomi delle fasi li scrive l'utente (anche da file importati).
+const dayName = (d) => esc(d ? phaseLabel(game?.phases, 'day', d) : phaseLabel(game?.phases, 'bloodbath', 0));
+const feastName = () => esc(phaseLabel(game.phases, 'feast'));
+// Le edizioni di base mantengono il marchio classico; quelle dell'utente mostrano il proprio nome.
+// In diretta va solo un nome scelto davvero: le copie automatiche («Completa (copia)») restano «PANEM TV».
+const BASE_NAMES = listEditions().filter((e) => e.locked).map((e) => e.name);
+const brandOf = (ed) => { const n = ed.name.replace(/(\s*\((copia|\d+)( \d+)?\))+$/i, '').trim(); return ed.locked || !n || BASE_NAMES.includes(n) ? null : n; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const MODES = [
@@ -37,7 +46,7 @@ function loadCast() {
   return PRESETS.e74.tributes.map((t) => ({ ...t, img: null }));
 }
 function save() {
-  localStorage.setItem('hg-settings', JSON.stringify({ mode, arenaId, voice: voiceOn, district: mentorDistrict, difficulty, player: playerIdx }));
+  try { localStorage.setItem('hg-settings', JSON.stringify({ mode, arenaId, voice: voiceOn, district: mentorDistrict, difficulty, player: playerIdx })); } catch { /* memoria piena: le scelte valgono fino al ricaricamento */ }
   try { localStorage.setItem('hg-cast', JSON.stringify(cast)); } catch { alert('Spazio di salvataggio pieno: alcune immagini non verranno ricordate. Esporta il cast per non perderlo.'); }
 }
 // Valida i dati che arrivano da file importati o dal salvataggio.
@@ -51,12 +60,15 @@ function clean(t) {
   };
 }
 
+let shown = null;
 function show(name) {
   document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.id !== `screen-${name}`; });
   document.querySelectorAll('#steps li').forEach((li) => li.classList.toggle('on', li.dataset.step === name));
   document.body.classList.toggle('ingame', name === 'game');
   $('[data-step="training"]').hidden = mode !== 'mentore' && mode !== 'tributo';
   if (name === 'setup') renderSetup();
+  if (name === 'settings') { const from = shown && shown !== 'settings' && shown !== 'game' ? shown : 'setup'; openSettings(() => show(from), from); }
+  shown = name;
   if (name !== 'game') stopAuto();
   window.scrollTo(0, 0);
 }
@@ -141,8 +153,14 @@ function renderSetup() {
   }).join('')}</div></div>`).join('');
   $('#arenas').innerHTML = ARENAS.map((a) => `<button class="card ${a.id === arenaId ? 'on' : ''}" data-arena="${a.id}">${arenaSVG(a, { mini: true })}<div class="body"><h3>${a.name}</h3><p>${a.desc}</p></div></button>`).join('');
   document.querySelectorAll('#difficulty [data-diff]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.diff === difficulty));
+  const cur = currentEdition(), hh = health(cur);
+  $('#edition').innerHTML = listEditions().map((e) => `<option value="${esc(e.id)}" ${e.id === cur.id ? 'selected' : ''}>${e.locked ? '🔒 ' : ''}${esc(e.name)} · ${e.events.filter((x) => x.on).length} eventi</option>`).join('');
+  $('#edition-msg').textContent = hh.ok ? '' : `⚠️ ${hh.blocking[0]} Sistemala con «Modifica edizioni».`;
+  $('#start').disabled = !hh.ok;
+  $('#start').title = hh.ok ? '' : 'Questa edizione non si può giocare: guarda il messaggio sotto «Edizione».';
   renderMentor();
 }
+$('#edition').addEventListener('change', (e) => { setCurrent(e.target.value); renderSetup(); });
 $('#difficulty').addEventListener('click', (e) => { const b = e.target.closest('[data-diff]'); if (b) { difficulty = b.dataset.diff; save(); renderSetup(); } });
 function renderMentor() {
   $('#mentor-pick').hidden = mode !== 'mentore' && mode !== 'tributo';
@@ -217,23 +235,7 @@ function pickFile(i) {
 
 // Ritaglia quadrato e riduce a 160px: l'immagine diventa piccola e indipendente dal link originale.
 async function setImage(i, src) {
-  const isUrl = typeof src === 'string';
-  if (isUrl && !/^https?:\/\//.test(src)) return alert('Link non valido.');
-  try {
-    const img = new Image();
-    if (isUrl) img.crossOrigin = 'anonymous';
-    img.src = isUrl ? src : URL.createObjectURL(src);
-    await img.decode();
-    const c = document.createElement('canvas');
-    c.width = c.height = 160;
-    const side = Math.min(img.naturalWidth, img.naturalHeight);
-    c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 160, 160);
-    cast[i].img = c.toDataURL('image/jpeg', 0.85);
-  } catch {
-    if (!isUrl) return alert('Questo file non sembra un\'immagine.');
-    // Il sito non permette di copiare l'immagine: teniamo il link così com'è (potrebbe smettere di funzionare).
-    cast[i].img = src;
-  }
+  try { cast[i].img = await cropImage(src); } catch (e) { return alert(e.message); }
   save(); renderSetup();
 }
 
@@ -320,8 +322,14 @@ $('#training').addEventListener('click', (e) => {
 });
 
 /* ---------- Trasmissione ---------- */
-$('#start').addEventListener('click', () => (mode === 'mentore' || mode === 'tributo' ? openTraining() : startGame(cast.map((t) => ({ ...t, name: t.name.trim() || 'Tributo' })))));
-$('#replay').addEventListener('click', () => startGame(lastTribs)); // stessi tributi, stesse caratteristiche, nuova partita
+$('#start').addEventListener('click', () => {
+  const hh = health(currentEdition());
+  if (!hh.ok) return alert(`Questa edizione non si può giocare:\n${hh.blocking.join('\n')}\n\nAccendi qualche evento in Impostazioni › Edizioni.`);
+  gameEd = structuredClone(currentEdition()); // la partita usa l'edizione com'è adesso
+  return mode === 'mentore' || mode === 'tributo' ? openTraining() : startGame(cast.map((t) => ({ ...t, name: t.name.trim() || 'Tributo' })));
+});
+$('#replay').addEventListener('click', () => startGame(lastTribs)); // stessi tributi, stessa edizione, nuova partita
+let gameEd = null;
 $('#quit').addEventListener('click', () => { if (confirm('Abbandonare la partita?')) { window.speechSynthesis?.cancel(); show('setup'); } });
 
 let lastTribs = null;
@@ -329,7 +337,9 @@ function startGame(tribs) {
   const arena = ARENAS.find((a) => a.id === arenaId);
   lastTribs = tribs;
   const mentorIds = mode === 'mentore' ? tribs.map((t, i) => i).filter((i) => tribs[i].district === mentorDistrict) : [];
-  game = createGame({ tributes: tribs, arena, mode, mentorIds, difficulty, playerId: mode === 'tributo' ? playerIdx : null });
+  game = createGame({ tributes: tribs, arena, mode, mentorIds, difficulty, playerId: mode === 'tributo' ? playerIdx : null, events: pools(gameEd), phases: gameEd.phases, hazards: gameEd.hazards });
+  game.brand = brandOf(gameEd);
+  $('.chan').innerHTML = `${gameEd.logo && game.brand ? `<img class="edlogo" src="${esc(gameEd.logo)}" alt="">` : ''}${esc(game.brand || 'PANEM TV')}`;
   picking = null; choosingZone = null;
   map = mountMap($('#map'), game, openSheet, pickZone);
   map.mark(mode === 'tributo' ? [playerIdx] : mentorIds);
@@ -346,7 +356,7 @@ function startGame(tribs) {
   gmSel = null; gmAim = false; gmMsg = '';
   $('#sponsor-items').innerHTML = SPONSORS.map((s) => `<button data-sp="${s.key}" class="ghost">${s.icon} ${s.name}${mode === 'mentore' ? ` <small>${s.cost}</small>` : ''}</button>`).join('');
   $('#sponsor-msg').textContent = '';
-  ticker = [`Benvenuti agli Hunger Games: ${arena.name}`];
+  ticker = [`Benvenuti ${game.brand ? `a «${game.brand}»` : 'agli Hunger Games'}: ${arena.name}`];
   frames = [];
   lastP = -1;
   stopAuto();
@@ -416,7 +426,8 @@ function render(anim) {
   let q = cur.p;
   while (q > 0 && frames[q].res.phase === 'scene') q--;
   const ph = frames[q].res.phase, dd = frames[q].after.day;
-  const [clk, cls] = { reaping: ['🔔 Mietitura', 'calm'], bloodbath: ['⚔️ Bagno di sangue', 'blood'], day: [`☀️ Giorno ${dd}`, 'day'], night: [`🌙 Notte ${dd}`, 'night'], fallen: [`🌆 Sera del giorno ${dd}`, 'night'], end: ['🏆 Finale', 'calm'] }[ph] || ['', 'calm'];
+  const L = (k, n = dd) => phaseLabel(game.phases, k, n);
+  const [clk, cls] = { reaping: [`🔔 ${L('reaping')}`, 'calm'], bloodbath: [`⚔️ ${L('bloodbath')}`, 'blood'], day: [`☀️ ${L('day')}`, 'day'], night: [`🌙 ${L('night')}`, 'night'], fallen: [`🌆 Sera · ${L('day')}`, 'night'], end: [`🏆 ${L('end')}`, 'calm'] }[ph] || ['', 'calm'];
   $('#clock').textContent = clk;
   $('#clock').className = `clock ${cls}`;
   $('#map').classList.toggle('night', ph === 'night' || ph === 'fallen');
@@ -548,7 +559,7 @@ function renderMentorPanel(sn = panelSn) {
     return `<button class="mchip ${id === mSel ? 'on' : ''} ${x.alive ? '' : 'out'}" data-sel="${id}">${avatar(x, 'small')}<span>${esc(x.name)}<small>${x.alive ? `📣 ${x.pop}` : '† caduto'}</small></span></button>`;
   }).join('');
   const sec = (title, body) => `<section class="msec"><h4>${title}</h4>${body}</section>`;
-  $('#mentor-panel').innerHTML = `<div class="mtop"><span class="money">💰 ${game.budget}</span><small>Giorno ${game.day} · i prezzi salgono ogni giorno</small></div>
+  $('#mentor-panel').innerHTML = `<div class="mtop"><span class="money">💰 ${game.budget}</span><small>${dayName(game.day)} · i prezzi salgono ogni giorno</small></div>
     <div class="mchips">${chips}</div>
     ${!live ? `<p class="hint">${t.alive ? 'I Giochi sono finiti.' : `${esc(t.name)} è caduto (${dayName(t.deathDay)}).`}</p>` : `
     <div class="popbar" title="Più è alta, più denaro ricevi ogni mattina"><span>Popolarità</span><span class="sbar"><i style="width:${t.pop}%"></i></span><b>${t.pop}</b></div>
@@ -604,7 +615,7 @@ function renderRecap() {
       <b>${esc(res.title)}</b><span class="chips">${chips}</span>
       <span class="rdeaths">${deaths.length ? deaths.map((d) => (far.has(d) ? '<span class="av ini small dead" title="Un colpo di cannone lontano">?</span>' : avatar({ ...game.tributes[d], alive: false }, 'small'))).join('') + ` <small>${deaths.length} ${deaths.length === 1 ? 'caduto' : 'caduti'}</small>` : '<small>Nessun caduto</small>'}</span></button>`);
   });
-  $('#recap').innerHTML = blocks.reverse().join('') || '<p class="hint">Il riepilogo comparirà dopo il bagno di sangue.</p>';
+  $('#recap').innerHTML = blocks.reverse().join('') || `<p class="hint">Il riepilogo comparirà dopo «${dayName(0)}».</p>`;
 }
 $('#recap').addEventListener('click', (e) => { const b = e.target.closest('[data-frame]'); if (b) { jump(+b.dataset.frame); selectTab('feed'); } });
 
@@ -694,7 +705,7 @@ function renderSide(sn) {
       ${t.alive ? `<span class="fbar"><i style="width:${Math.max(8, 100 - t.hunger * 25)}%;background:${t.hunger >= 3 ? 'var(--red)' : t.hunger >= 2 ? 'var(--gold)' : 'var(--green)'}"></i></span>` : ''}</span></button>`).join('');
   const facs = sn.factions.map((f) => ({ f, m: snapMembers(sn, f.id) })).filter((x) => x.m.length);
   const solos = alive.filter((t) => !t.ally);
-  $('#factions').innerHTML = (facs.length ? facs.map(({ f, m }) => `<div class="faction" style="--fc:${fcolor(f.id)}"><h4>${esc(f.name)} <small>${m.length} membri · dal ${f.day ? `giorno ${f.day}` : 'bagno di sangue'}</small></h4>
+  $('#factions').innerHTML = (facs.length ? facs.map(({ f, m }) => `<div class="faction" style="--fc:${fcolor(f.id)}"><h4>${esc(f.name)} <small>${m.length} membri · 🤝 ${dayName(f.day)}</small></h4>
       <div class="mem">${m.map((t) => `<button data-id="${t.id}">${avatar(t, 'small')} ${esc(t.name)}</button>`).join('')}</div></div>`).join('') : '<p class="hint">Nessuna alleanza attiva.</p>')
     + (solos.length ? `<div class="faction" style="--fc:#8a8174"><h4>Solitari <small>${solos.length}</small></h4><div class="mem">${solos.map((t) => `<button data-id="${t.id}">${avatar(t, 'small')} ${esc(t.name)}</button>`).join('')}</div></div>` : '');
 }
@@ -723,7 +734,7 @@ function openSheet(id) {
   const allies = f ? snapMembers(sn, f.id).filter((m) => m.id !== id) : [];
   const killers = (t.killedBy || []).map((k) => game.tributes[k].name);
   const chips = [
-    t.alive ? '<span class="ok">● In vita</span>' : `<span class="bad">† Caduto ${t.deathDay ? 'il giorno ' + t.deathDay : 'al bagno di sangue'}${killers.length ? ` · ucciso da ${esc(killers.join(' e '))}` : ''}</span>`,
+    t.alive ? '<span class="ok">● In vita</span>' : `<span class="bad">† Caduto (${dayName(t.deathDay)})${killers.length ? ` · ucciso da ${esc(killers.join(' e '))}` : ''}</span>`,
     t.alive && (t.hurt ? '<span class="bad">🩸 Ferito</span>' : '<span class="ok">In salute</span>'),
     t.alive && `<span class="${hCls}">${hTxt}</span>`,
     t.alive && (f ? `<span style="color:${fcolor(f.id)}">⚑ ${esc(f.name)}</span>` : '<span>Solitario</span>'),
@@ -768,7 +779,7 @@ $('#sponsor-items').addEventListener('click', (e) => {
 });
 /* ---------- Regia dello Stratega ---------- */
 let gmSel = null, gmAim = false, gmMsg = '', gmMsgFor = '';
-const nextLabel = () => (game.next === 'day' || game.next === 'bloodbath' || game.next === 'reaping' ? `Giorno ${game.day + 1}` : `Notte ${game.day}`);
+const nextLabel = () => (game.next === 'day' || game.next === 'bloodbath' || game.next === 'reaping' ? phaseLabel(game.phases, 'day', game.day + 1) : phaseLabel(game.phases, 'night', game.day));
 
 function renderGM() {
   if (mode !== 'stratega' || !game) return;
@@ -783,11 +794,11 @@ function renderGM() {
   const sec = (title, body) => `<section class="msec"><h4>${title}</h4>${body}</section>`;
   const help = gmSel === null ? 'Scegli un pericolo, poi passa sulla mappa: vedrai dove colpirà. Clicca per piazzarlo.'
     : gmAim ? '🎯 Clicca il tributo da inseguire. Esc per annullare.' : 'Clicca una zona evidenziata sulla mappa. Esc per annullare.';
-  $('#gm-panel').innerHTML = sec('⚡ Pericoli', `<div class="gm-haz">${hz.map((h, i) => `<button class="ghost" data-h="${i}" aria-pressed="${gmSel === i}" ${full || game.finished ? 'disabled' : ''}>${FX_ICON[h.fx] || '⚠️'} ${esc(h.name)}</button>`).join('')}</div>
+  $('#gm-panel').innerHTML = sec('⚡ Pericoli', `<div class="gm-haz">${hz.map((h, i) => (!game.hazardOn.includes(i) ? '' : `<button class="ghost" data-h="${i}" aria-pressed="${gmSel === i}" ${full || game.finished ? 'disabled' : ''}>${FX_ICON[h.fx] || '⚠️'} ${esc(h.name)}</button>`)).join('') || '<p class="hint">Tutti i pericoli di quest\'arena sono spenti in questa edizione.</p>'}</div>
       <button class="ghost aim" data-aim aria-pressed="${gmAim}" ${game.targetUsed || game.finished ? 'disabled' : ''}>${game.targetUsed ? '🎯 Bersaglio già usato in questa edizione' : '🎯 Prendi di mira un tributo (una volta sola)'}</button>
       <p class="hint">${help}</p>`)
-    + sec(`📋 In programma · ${nextLabel()}`, `${queued ? `<ul class="gm-list">${queued}</ul>` : '<p class="hint">Niente: decideranno gli altri Strateghi.</p>'}
-      <button class="ghost wide" data-feast ${game.feastDone || game.queue.some((q) => q.type === 'feast') || game.finished ? 'disabled' : ''}>🍽️ ${game.feastDone ? 'Il banchetto c\'è già stato' : 'Indici il banchetto'}</button>
+    + sec(`📋 In programma · ${esc(nextLabel())}`, `${queued ? `<ul class="gm-list">${queued}</ul>` : '<p class="hint">Niente: decideranno gli altri Strateghi.</p>'}
+      <button class="ghost wide" data-feast ${!feastReady(game.events.feast) || game.feastDone || game.queue.some((q) => q.type === 'feast') || game.finished ? 'disabled' : ''}>🍽️ ${game.feastDone ? `«${feastName()}» c'è già stato` : `Indici «${feastName()}»`}</button>
       <p class="msg">${gmMsgFor === nextLabel() ? esc(gmMsg) : ''}</p>`)
     + '<section class="msec"><h4>🪂 Sponsor</h4></section>';
   map.setPlanned(game.queue.filter((q) => q.type === 'hazard').map((q) => [q.target !== null ? game.tributes[q.target].zone : q.zone, hz[q.index].fx]).filter(([z]) => z !== null));
@@ -811,7 +822,7 @@ $('#gm-panel').addEventListener('click', (e) => {
   if (b.dataset.h) gmSel = gmSel === +b.dataset.h ? null : +b.dataset.h;
   if (b.hasAttribute('data-aim')) gmAim = !gmAim;
   if (b.dataset.unq) unqueue(game, +b.dataset.unq);
-  if (b.hasAttribute('data-feast')) { queueFeast(game); gmMsg = `Banchetto indetto per ${nextLabel()}.`; }
+  if (b.hasAttribute('data-feast')) { gmMsg = queueFeast(game) || `«${phaseLabel(game.phases, 'feast')}» indetto per ${nextLabel()}.`; }
   gmArm();
   renderGM();
 });
@@ -846,7 +857,7 @@ function renderChoices() {
   const sc = sceneInfo(game);
   const head = sc ? `<b>${sc.title === 'Incontro' ? '⚠️ Incontro' : `${FX_ICON[sc.fx] || '⚠️'} ${esc(sc.title)}`}</b> ${esc(sc.text)}`
     : game.next === 'bloodbath' ? '<b>⏳ Sessanta secondi.</b> Sei sulla piastra di lancio, la Cornucopia davanti a te. Al gong, cosa fai?'
-      : `<b>${game.next === 'day' ? `☀️ Giorno ${game.day + 1}` : `🌙 Notte ${game.day}`}</b> Sei ${esc(atZone(game.arena.zones[game.tributes[game.player].zone].name))}. Cosa fai?`;
+      : `<b>${game.next === 'day' ? `☀️ ${esc(phaseLabel(game.phases, 'day', game.day + 1))}` : `🌙 ${esc(phaseLabel(game.phases, 'night', game.day))}`}</b> Sei ${esc(atZone(game.arena.zones[game.tributes[game.player].zone].name))}. Cosa fai?`;
   const risk = (n) => `<span class="risk r${n}" title="Rischio">${['Sicuro', 'Basso', 'Medio', 'Alto'][n]}</span>`;
   box.innerHTML = `<p class="chead">${head}</p>${choosingZone ? '<p class="hint">📍 Clicca una zona evidenziata sulla mappa. <button class="ghost" data-cancel>Annulla</button></p>' : ''}
     <div class="cgrid">${playerOptions(game).map((o) => `<button class="choice" data-choice="${o.key}" aria-pressed="${choosingZone === o.key}"><span class="cic">${o.icon}</span><span><b>${esc(o.label)}</b><small>${esc(o.desc)}</small></span>${risk(o.risk)}</button>`).join('')}</div>`;
@@ -885,7 +896,7 @@ function renderMe(sn) {
   const allies = f ? snapMembers(sn, f.id).filter((m) => m.id !== t.id) : [];
   const second = game.saveChance === 0 ? 'nessuna (Difficile)' : game.saved ? 'già usata' : `possibile (${Math.round(game.saveChance * 100)}%)`;
   const usable = { medicina: 'Curati', cibo: 'Mangia', acqua: 'Bevi' };
-  $('#me-panel').innerHTML = `<div class="thead" style="--dc:${dcolor(t.district)}">${avatar(t)}<div><b>${esc(t.name)}</b><small>${t.alive ? `📍 ${esc(game.arena.zones[t.zone].name)}` : `† Caduto${t.deathDay ? ' il giorno ' + t.deathDay : ' al bagno di sangue'}`}</small></div></div>
+  $('#me-panel').innerHTML = `<div class="thead" style="--dc:${dcolor(t.district)}">${avatar(t)}<div><b>${esc(t.name)}</b><small>${t.alive ? `📍 ${esc(game.arena.zones[t.zone].name)}` : `† Caduto (${dayName(t.deathDay)})`}</small></div></div>
     ${t.alive ? `${bar(t.hurt ? '🩸 Salute' : '❤️ Salute', t.hurt ? 35 : 100, t.hurt ? 'bad' : '')}${bar('🍖 Sazietà', 100 - t.hunger * 22, t.hunger >= 3 ? 'bad' : '')}${bar('⚡ Energia', t.energy, t.energy < 30 ? 'bad' : '')}${bar('📣 Popolarità', sn.pops[t.id])}` : ''}
     <section class="msec"><h4>🎒 Inventario</h4>${t.items.length ? `<ul class="gm-list">${t.items.map((i) => `<li><span>${ICONS[i.cat]} ${esc(i.name)}</span>${live && usable[i.cat] ? `<button class="ghost" data-use="${i.cat}">${usable[i.cat]}</button>` : ''}</li>`).join('')}</ul>` : '<p class="hint">Vuoto. Cerca provviste o conquista il favore del pubblico: gli sponsor arrivano da soli.</p>'}
       <p class="msg" id="me-msg"></p></section>
@@ -906,9 +917,10 @@ $('#me-panel').addEventListener('click', (e) => {
 function showEnd() {
   window.speechSynthesis?.cancel();
   const w = game.tributes[game.winner];
-  $('#winner').innerHTML = w ? `<span class="crown">👑</span>${avatar(w, 'big')}<h2>${esc(w.name)}</h2><p>Distretto ${w.district} · ${w.kills} uccisioni · ${game.day} giorni nell'arena</p>
+  const brand = game.brand ? `<p class="edbrand">${gameEd.logo ? `<img class="edlogo big" src="${esc(gameEd.logo)}" alt="">` : ''}${esc(game.brand)}</p>` : '';
+  $('#winner').innerHTML = brand + (w ? `<span class="crown">👑</span>${avatar(w, 'big')}<h2>${esc(w.name)}</h2><p>Distretto ${w.district} · ${w.kills} uccisioni · ${game.day} giorni nell'arena</p>
     ${mode === 'tributo' ? `<p class="verdict">${w.id === game.player ? 'Hai vinto gli Hunger Games! Torni a casa da vincitore 🎉' : `${esc(game.tributes[game.player].name)} non ce l'ha fatta.`}</p>` : ''}
-    ${mode === 'mentore' ? `<p class="verdict">${game.mentorIds.includes(w.id) ? 'Il tuo tributo è tornato a casa! Il Distretto ' + w.district + ' festeggia 🎉' : 'Nessuno dei tuoi tributi ce l\'ha fatta.'}</p>` : ''}` : '<h2>Nessun vincitore</h2>';
+    ${mode === 'mentore' ? `<p class="verdict">${game.mentorIds.includes(w.id) ? 'Il tuo tributo è tornato a casa! Il Distretto ' + w.district + ' festeggia 🎉' : 'Nessuno dei tuoi tributi ce l\'ha fatta.'}</p>` : ''}` : '<h2>Nessun vincitore</h2>');
   const top = [...game.tributes].sort((a, b) => b.kills - a.kills)[0];
   const first = game.tributes[game.deathOrder[0]];
   const runner = game.tributes[game.deathOrder[game.deathOrder.length - 1]];
