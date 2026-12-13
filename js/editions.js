@@ -1,7 +1,7 @@
 // Edizioni: nome, logo, nomi delle fasi, manopola dei pericoli ed eventi. Puro, senza DOM (testabile con node).
-import { BLOODBATH, DAY, NIGHT, FEAST } from './events.js?v=14';
-import { ARENAS } from './arenas.js?v=14';
-import { CLASSIC } from './classic.js?v=14';
+import { BLOODBATH, DAY, NIGHT, FEAST } from './events.js?v=15';
+import { ARENAS } from './arenas.js?v=15';
+import { CLASSIC } from './classic.js?v=15';
 
 export const PHASE_KEYS = ['reaping', 'bloodbath', 'day', 'night', 'fallen', 'feast', 'end'];
 export const DEFAULT_PHASES = { reaping: 'La Mietitura', bloodbath: 'Il bagno di sangue', day: 'Giorno {n}', night: 'Notte {n}', fallen: 'Colpi di cannone', feast: 'Il banchetto', end: 'Il finale' };

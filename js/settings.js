@@ -1,7 +1,7 @@
 // Schermata Impostazioni › Edizioni: elenco delle edizioni, scheda Generale (nome, logo, fasi, pericoli) e scheda Eventi con l'editor.
-import { PRESETS, ARENAS } from './data.js?v=14';
-import { DEFAULT_PHASES, PHASE_KEYS, EVENT_PHASES, PHASE_NAMES, CATS, CONDS, KINDS, phaseLabel, toReadable, toInternal, validateEvent, health, copyEdition, exportEdition, sanitizeEdition } from './editions.js?v=14';
-import { listEditions, getEdition, currentEdition, setCurrent, saveEdition, deleteEdition, editableCopy, uniqueName, cropImage } from './store.js?v=14';
+import { PRESETS, ARENAS } from './data.js?v=15';
+import { DEFAULT_PHASES, PHASE_KEYS, EVENT_PHASES, PHASE_NAMES, CATS, CONDS, KINDS, phaseLabel, toReadable, toInternal, validateEvent, health, copyEdition, exportEdition, sanitizeEdition } from './editions.js?v=15';
+import { listEditions, getEdition, currentEdition, setCurrent, saveEdition, deleteEdition, editableCopy, uniqueName, cropImage } from './store.js?v=15';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

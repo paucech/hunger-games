@@ -1,5 +1,6 @@
 // Mappa SVG dell'arena: terreno disegnato dalle zone, pericoli animati, segnalini dei tributi.
-import { DISTRICT_COLORS } from './data.js?v=14';
+import { DISTRICT_COLORS } from './data.js?v=15';
+import { EMBLEMS } from './emblems.js?v=15';
 
 const NS = 'http://www.w3.org/2000/svg';
 const W = 1000, H = 650, TOK = 17;
@@ -104,7 +105,8 @@ export function mountMap(el, s, onPick, onZone) {
     const ini = t.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
     g.innerHTML = `<title>${esc(t.name)} — D${t.district}</title><circle class="ring" r="${TOK + 3}"/><circle r="${TOK}" fill="${color}"/>`
       + (t.img ? `<image href="${esc(t.img)}" x="${-TOK + 2}" y="${-TOK + 2}" width="${(TOK - 2) * 2}" height="${(TOK - 2) * 2}" clip-path="url(#tokclip-g)" preserveAspectRatio="xMidYMid slice"/>`
-        : `<text class="tini" dy=".35em">${esc(ini)}</text>`);
+        : EMBLEMS[t.district] ? `<g class="temb" transform="translate(-10.2 -10.2) scale(.85)">${EMBLEMS[t.district].svg}</g>`
+          : `<text class="tini" dy=".35em">${esc(ini)}</text>`);
     g.addEventListener('click', (e) => {
       if (placing?.target) { e.stopPropagation(); placing.onTarget(t.id); } else onPick(t.id);
     });
