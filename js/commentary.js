@@ -50,7 +50,11 @@ export function commentary(res, s) {
   const hl = res.hl || [];
   const alive = s.tributes.filter((t) => t.alive).length;
   const by = (type) => hl.filter((h) => h.type === type);
-  if (res.phase === 'reaping') return L.reaping.map(([who, text]) => ({ who, text: fill(text, { n: s.tributes.length }) }));
+  if (res.phase === 'reaping') {
+    const best = [...s.tributes].sort((a, b) => b.score - a.score)[0];
+    return [{ who: 'caesar', text: fill(L.reaping[0][1], { n: s.tributes.length }) },
+      { who: 'claudius', text: `Occhi puntati su ${best.name}: ${best.score} agli Strateghi, il voto più alto di quest'anno.` }];
+  }
   if (res.phase === 'end') { const w = s.tributes[s.winner]; return w ? L.winner.map(([who, text]) => ({ who, text: fill(text, { t: w.name, dist: w.district }) })) : []; }
   if (res.phase === 'fallen') return [say(res.hl[0]?.n ? 'fallen' : 'fallen0', { n: res.hl[0]?.n })];
   if (res.phase === 'bloodbath') out.push(say('bloodbath', {}));

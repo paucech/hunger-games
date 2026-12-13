@@ -1,6 +1,6 @@
 // Self-check del motore: tante partite casuali in ogni arena e modalità.
 import assert from 'node:assert';
-import { createGame, step, sponsor, queueHazard, queueFeast, aliveList, members, MAX_ALLY } from '../js/engine.js';
+import { createGame, step, sponsor, setOrder, priceOf, stepToward, rollStats, trainingScore, queueHazard, queueFeast, aliveList, members, MAX_ALLY, ORDERS } from '../js/engine.js';
 import { PRESETS, ARENAS } from '../js/data.js';
 import { neighbors } from '../js/arenas.js';
 
@@ -13,11 +13,15 @@ for (const a of ARENAS) {
 let days = 0, games = 0, betrayals = 0, alliances = 0;
 const seenTexts = new Set();
 for (const arena of ARENAS) for (const mode of ['spettatore', 'stratega', 'mentore']) for (let r = 0; r < 100; r++) {
-  const s = createGame({ tributes: PRESETS.e74.tributes, arena, mode, mentorId: 23 });
+  // Il mentore segue il Distretto 12: innamorati una partita su due, ordini casuali.
+  const angle = r % 2 ? 'innamorati' : 'ribelle';
+  const tribs = PRESETS.e74.tributes.map((t, i) => (i >= 22 ? { ...t, angle } : t));
+  const s = createGame({ tributes: tribs, arena, mode, mentorIds: mode === 'mentore' ? [22, 23] : [] });
   let guard = 0;
   while (!s.finished) {
     if (mode === 'stratega' && Math.random() < 0.1) Math.random() < 0.5 ? queueFeast(s) : queueHazard(s, 0);
     if (mode !== 'stratega' && Math.random() < 0.2) sponsor(s, mode === 'mentore' ? 23 : 0, 'medicina');
+    if (mode === 'mentore' && Math.random() < 0.3) { const o = ORDERS[r % ORDERS.length]; setOrder(s, 22, o, o === 'zona' ? r % arena.zones.length : null); }
     const before = new Map(s.tributes.map((t) => [t.id, t.ally]));
     const res = step(s);
     for (const l of res.lines) {
@@ -33,6 +37,7 @@ for (const arena of ARENAS) for (const mode of ['spettatore', 'stratega', 'mento
     }
     for (const t of aliveList(s)) {
       assert.ok(arena.zones[t.zone], 'zona non valida');
+      assert.ok(t.pop >= 0 && t.pop <= 100, 'popolarità fuori scala');
       if (t.ally) { const m = members(s, t.ally); assert.ok(m.length >= 2 && m.length <= MAX_ALLY, 'alleanza di ' + m.length); }
     }
     assert.ok(++guard < 500, 'partita infinita');
@@ -42,10 +47,34 @@ for (const arena of ARENAS) for (const mode of ['spettatore', 'stratega', 'mento
   assert.ok(s.budget >= 0);
   days += s.day; games++;
 }
-const m = createGame({ tributes: PRESETS.e74.tributes, arena: ARENAS[0], mode: 'mentore', mentorId: 5 });
-assert.ok(sponsor(m, 4, 'acqua'));
+const m = createGame({ tributes: PRESETS.e74.tributes, arena: ARENAS[0], mode: 'mentore', mentorIds: [4, 5] });
+assert.ok(sponsor(m, 3, 'acqua'), 'fuori dal distretto');
+assert.strictEqual(sponsor(m, 4, 'acqua'), null);
 assert.strictEqual(sponsor(m, 5, 'acqua'), null);
-assert.ok(sponsor(m, 5, 'arma'), 'budget 35 < 50');
+assert.ok(sponsor(m, 5, 'arma'), 'denaro 20 < 50');
+assert.ok(setOrder(m, 3, 'caccia'), 'ordine fuori dal distretto');
+assert.ok(setOrder(m, 4, 'zona', 99), 'zona inesistente');
+assert.strictEqual(setOrder(m, 4, 'zona', 3), null);
+m.day = 10;
+assert.ok(priceOf(m, 'acqua') > 15, 'i prezzi salgono');
+
+// Percorso più breve e voti.
+assert.ok([1, 4].includes(stepToward(ARENAS[0], 6, 0)), 'dal dirupo alla Cornucopia si passa dal lago o dal bosco');
+assert.strictEqual(stepToward(ARENAS[0], 3, 3), 3);
+for (let i = 0; i < 200; i++) { const st = rollStats(1 + (i % 12)); const sc = trainingScore(st, 'str'); assert.ok(sc >= 1 && sc <= 12); }
+
+// Un tributo fortissimo deve vincere molto più spesso di uno debolissimo.
+const strong = { str: 10, agi: 10, sur: 10, cha: 5 }, weak = { str: 1, agi: 1, sur: 1, cha: 1 };
+let wStrong = 0, wWeak = 0;
+for (let r = 0; r < 600; r++) {
+  const tribs = PRESETS.e74.tributes.map((t, i) => ({ ...t, stats: i === 0 ? strong : i === 1 ? weak : undefined }));
+  const s = createGame({ tributes: tribs, arena: ARENAS[r % ARENAS.length], mode: 'spettatore' });
+  while (!s.finished) step(s);
+  if (s.winner === 0) wStrong++;
+  if (s.winner === 1) wWeak++;
+}
+assert.ok(wStrong > wWeak * 2 && wStrong > 25, `forte ${wStrong} vittorie, debole ${wWeak}`);
+console.log(`OK: caratteristiche (forte ${wStrong} vittorie su 600, debole ${wWeak})`);
 console.log(`OK: ${games} partite, ${(days / games).toFixed(1)} giorni di media, ${seenTexts.size} frasi diverse viste, alleanze ${alliances}, tradimenti ${betrayals}`);
 
 // Il commento non deve mai lasciare segnaposto e funziona in ogni fase.

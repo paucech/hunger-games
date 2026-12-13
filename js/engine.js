@@ -1,8 +1,8 @@
 // Motore di simulazione: puro, senza DOM (testabile con node).
 // Novità v2: zone e spostamenti, alleanze reali, pericoli localizzati, cronologia e momenti salienti.
-import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=4';
-import { WEAPONS, SPONSORS } from './data.js?v=4';
-import { neighbors } from './arenas.js?v=4';
+import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=5';
+import { WEAPONS, SPONSORS } from './data.js?v=5';
+import { neighbors } from './arenas.js?v=5';
 
 const rand = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[rand(a.length)];
@@ -21,20 +21,50 @@ const allied = (a, b) => a.ally !== null && a.ally === b.ally;
 const has = (t, cat) => t.items.some((i) => i.cat === cat);
 const take = (t, cat) => { const i = t.items.findIndex((x) => x.cat === cat); if (i >= 0) t.items.splice(i, 1); return i >= 0; };
 const weapon = (t) => t.items.find((i) => i.cat === 'arma')?.name;
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
-export function createGame({ tributes, arena, mode, mentorId = null }) {
+/* ---------- Caratteristiche, addestramento, intervista ---------- */
+export const STATS = ['str', 'agi', 'sur', 'cha'];
+export const ORDERS = ['libero', 'nascondi', 'caccia', 'alleati', 'provviste', 'cornucopia', 'zona'];
+export const ANGLES = { umile: 5, spietato: 8, affascinante: 15, ribelle: 20, innamorati: 25 }; // bonus di popolarità
+
+export function rollStats(district) {
+  const st = Object.fromEntries(STATS.map((k) => [k, 2 + rand(4)]));
+  if (CAREERS.includes(district)) { st.str += 2; st.agi += 1; }
+  if (district === 11 || district === 12) st.sur += 1;
+  return st;
+}
+// Voto degli Strateghi: conta soprattutto l'abilità mostrata (di default la migliore).
+export function trainingScore(st, show) {
+  const shown = show ? st[show] : Math.max(st.str, st.agi, st.sur, st.cha);
+  const others = st.str + st.agi + st.sur + st.cha - shown;
+  return clamp(Math.round(shown * 0.8 + others / 6 + rand(3) - 1), 1, 12);
+}
+const power = (t) => 1 + 0.08 * (t.stats.str + t.stats.agi) / 2;
+const avg = (l, f) => l.reduce((x, t) => x + f(t), 0) / l.length;
+const givesSupply = (e) => (e.give || []).some(([i, cat]) => i === 0 && cat !== 'arma');
+
+export function createGame({ tributes, arena, mode, mentorIds = [] }) {
   return {
-    mode, arena, mentorId,
-    tributes: tributes.map((t, i) => ({
-      id: i, name: t.name, district: t.district, gender: t.gender, img: t.img || null,
-      alive: true, kills: 0, victims: [], killedBy: null, deathDay: null, items: [], hurt: false, hunger: 0,
-      zone: 0, ally: null, log: [],
-    })),
+    mode, arena, mentorIds,
+    tributes: tributes.map((t, i) => {
+      const stats = t.stats || rollStats(t.district);
+      const score = t.score ?? trainingScore(stats);
+      return {
+        id: i, name: t.name, district: t.district, gender: t.gender, img: t.img || null,
+        alive: true, kills: 0, victims: [], killedBy: null, deathDay: null, items: [], hurt: false, hunger: 0,
+        zone: 0, ally: null, log: [],
+        stats, score, angle: t.angle || null, pop: clamp(score * 4 + (ANGLES[t.angle] ?? rand(11)), 0, 100), order: 'libero', target: null,
+      };
+    }),
     factions: [], day: 0, next: 'reaping', ending: false, finished: false, winner: null, label: '',
     fallenSince: [], deathOrder: [], pending: [], queue: [], feastDone: false, hazardNow: null, hl: [],
     budget: mode === 'mentore' ? 50 : Infinity,
   };
 }
+
+// Gli sponsor rincarano con il passare dei giorni.
+export const priceOf = (s, key) => Math.round(SPONSORS.find((x) => x.key === key).cost * (1 + 0.08 * s.day));
 
 // Sponsor: restituisce un messaggio d'errore o null se accettato (consegna al turno successivo).
 export function sponsor(s, id, key) {
@@ -42,11 +72,22 @@ export function sponsor(s, id, key) {
   if (!t || !sp || s.finished) return 'Sponsor non valido.';
   if (!t.alive) return `${t.name} non è più in gioco.`;
   if (s.mode === 'mentore') {
-    if (id !== s.mentorId) return 'Come mentore puoi sponsorizzare solo il tuo tributo.';
-    if (s.budget < sp.cost) return 'Budget insufficiente.';
-    s.budget -= sp.cost;
+    if (!s.mentorIds.includes(id)) return 'Come mentore puoi sponsorizzare solo i tributi del tuo distretto.';
+    const cost = priceOf(s, key);
+    if (s.budget < cost) return 'Denaro insufficiente.';
+    s.budget -= cost;
   }
   s.pending.push({ id, key });
+  return null;
+}
+
+// Ordine del mentore: vale dal prossimo turno finché non viene cambiato.
+export function setOrder(s, id, order, target = null) {
+  const t = s.tributes[id];
+  if (s.mode !== 'mentore' || !s.mentorIds.includes(id) || !t?.alive || s.finished) return 'Ordine non valido.';
+  if (!ORDERS.includes(order) || (order === 'zona' && !s.arena.zones[target])) return 'Ordine non valido.';
+  t.order = order;
+  t.target = order === 'zona' ? target : null;
   return null;
 }
 
@@ -67,7 +108,12 @@ export function step(s) {
   } else if (phase === 'bloodbath') {
     title = s.label = 'Il bagno di sangue';
     subtitle = 'Suona il gong. I tributi si lanciano verso la Cornucopia.';
-    const careers = s.tributes.filter((t) => CAREERS.includes(t.district));
+    const lovers = s.tributes.filter((t) => t.angle === 'innamorati');
+    if (lovers.length >= 2) {
+      formAlliance(s, lovers);
+      lines.push(log(s, { text: lovers.map((_, i) => `{${i}}`).join(' e ') + ': gli innamorati sventurati restano insieme fin dal primo istante.', ids: lovers.map((t) => t.id) }));
+    }
+    const careers = s.tributes.filter((t) => CAREERS.includes(t.district) && !t.ally);
     if (careers.length >= 2) {
       formAlliance(s, careers.slice(0, MAX_ALLY));
       lines.push(log(s, { text: `I Favoriti dei distretti ${[...new Set(careers.map((c) => c.district))].join(', ')} si schierano insieme alla Cornucopia.`, ids: careers.slice(0, MAX_ALLY).map((c) => c.id) }));
@@ -79,8 +125,8 @@ export function step(s) {
   } else if (phase === 'day' || phase === 'night') {
     if (phase === 'day') {
       s.day++;
-      const m = s.tributes[s.mentorId];
-      if (s.mode === 'mentore' && m?.alive) s.budget += 20 + 15 * m.kills;
+      // Il mentore incassa in base alla popolarità dei suoi tributi vivi.
+      if (s.mode === 'mentore') s.mentorIds.forEach((id) => { const t = s.tributes[id]; if (t.alive) s.budget += Math.round(5 + t.pop * 0.4); });
     }
     title = s.label = `${phase === 'day' ? 'Giorno' : 'Notte'} ${s.day}`;
     move(s);
@@ -129,6 +175,7 @@ export function step(s) {
     if (w) s.hl.push({ type: 'winner', ids: [w.id] });
     s.next = null;
   }
+  if (['bloodbath', 'day', 'night'].includes(phase)) updatePop(s, phase);
   if (!s.ending && aliveList(s).length <= 1 && phase !== 'reaping') {
     s.ending = true;
     if (s.next !== 'fallen' && s.next !== 'end') s.next = s.fallenSince.length ? 'fallen' : 'end';
@@ -167,6 +214,44 @@ function leave(s, t) {
   if (rest.length < 2) rest.forEach((r) => { r.ally = null; });
 }
 
+function updatePop(s, phase) {
+  const bump = (id, n) => { const t = s.tributes[id]; t.pop = clamp(t.pop + n, 0, 100); };
+  for (const h of s.hl) {
+    if (h.type === 'kill') h.k.forEach((k) => bump(k, 6));
+    if (h.type === 'betray') h.k.forEach((k) => bump(k, 5));
+    if (h.type === 'ally') h.ids.forEach((id) => bump(id, 2));
+    if (h.type === 'hazard') h.survived.forEach((id) => bump(id, 4));
+  }
+  if (phase === 'day') aliveList(s).filter((t) => t.order === 'nascondi').forEach((t) => bump(t.id, -2));
+}
+
+// Primo passo del percorso più breve da `from` a `to` (ricerca in ampiezza sui collegamenti).
+export function stepToward(arena, from, to) {
+  if (from === to) return from;
+  const dist = new Map([[to, 0]]), queue = [to];
+  while (queue.length) {
+    const z = queue.shift();
+    for (const n of neighbors(arena, z)) if (!dist.has(n)) { dist.set(n, dist.get(z) + 1); queue.push(n); }
+  }
+  return neighbors(arena, from).reduce((best, n) => (dist.get(n) < dist.get(best) ? n : best));
+}
+
+// Dove porta l'ordine del tributo; null = movimento casuale come gli altri.
+function orderZone(s, t) {
+  const nb = neighbors(s.arena, t.zone), here = [t.zone, ...nb];
+  const crowd = (z, f) => aliveList(s).filter((o) => o.zone === z && o.id !== t.id && f(o)).length;
+  const best = (zs, f) => zs.reduce((b, z) => (f(z) > f(b) ? z : b));
+  switch (t.order) {
+    case 'zona': return stepToward(s.arena, t.zone, t.target);
+    case 'cornucopia': return stepToward(s.arena, t.zone, 0);
+    case 'nascondi': return best(here, (z) => -crowd(z, () => true));
+    case 'caccia': return best(here, (z) => crowd(z, (o) => !allied(t, o)));
+    case 'alleati': return best(here, (z) => crowd(z, (o) => !o.ally));
+    case 'provviste': return best(here, (z) => (['water', 'forest', 'jungle', 'swamp'].includes(s.arena.zones[z].kind) ? 1 : 0) + Math.random() * 0.5);
+    default: return null;
+  }
+}
+
 function move(s) {
   const alive = aliveList(s);
   const endgame = alive.length <= 4;
@@ -175,10 +260,15 @@ function move(s) {
     if (seen.has(t.id)) continue;
     const group = t.ally ? members(s, t.ally) : [t];
     group.forEach((g) => seen.add(g.id));
-    let zone = t.zone;
-    if (Math.random() < (endgame ? 0.6 : 0.45)) {
-      const nb = neighbors(s.arena, zone);
-      zone = endgame && nb.includes(0) && Math.random() < 0.6 ? 0 : pick(nb);
+    // Gli alleati seguono il tributo del mentore che ha ricevuto un ordine.
+    const leader = group.find((g) => g.order !== 'libero') || t;
+    let zone = orderZone(s, leader);
+    if (zone === null) {
+      zone = leader.zone;
+      if (Math.random() < (endgame ? 0.6 : 0.45)) {
+        const nb = neighbors(s.arena, zone);
+        zone = endgame && nb.includes(0) && Math.random() < 0.6 ? 0 : pick(nb);
+      }
     }
     group.forEach((g) => { g.zone = zone; });
   }
@@ -236,11 +326,11 @@ function status(s, t, aliveCount, isDay) {
   const line = (key, dead) => log(s, { text: fmt(s, STATUS[key], [t]), ids: [t.id], dead: dead ? [t.id] : [] });
   if (t.hurt) {
     if (take(t, 'medicina')) { t.hurt = false; return line('cure'); }
-    if (aliveCount > 1 && Math.random() < 0.2) { kill(s, t, []); s.hl.push({ type: 'death', d: [t.id], cause: 'ferite' }); return line('woundsDie', true); }
+    if (aliveCount > 1 && Math.random() < 0.2 * (1.3 - 0.06 * t.stats.sur)) { kill(s, t, []); s.hl.push({ type: 'death', d: [t.id], cause: 'ferite' }); return line('woundsDie', true); }
   }
   if (isDay) t.hunger++;
   if (t.hunger >= 2 && (take(t, 'cibo') || take(t, 'acqua'))) { t.hunger = 0; return line('eat'); }
-  if (t.hunger >= 4 && aliveCount > 1 && Math.random() < 0.2 * (t.hunger - 3)) { kill(s, t, []); s.hl.push({ type: 'death', d: [t.id], cause: 'stenti' }); return line('starve', true); }
+  if (t.hunger >= 4 && aliveCount > 1 && Math.random() < 0.2 * (t.hunger - 3) * (1.3 - 0.06 * t.stats.sur)) { kill(s, t, []); s.hl.push({ type: 'death', d: [t.id], cause: 'stenti' }); return line('starve', true); }
   return null;
 }
 
@@ -280,9 +370,28 @@ function partners(e, a, others) {
   return out;
 }
 
+// Caratteristiche, personaggio dell'intervista e ordine cambiano le probabilità di un evento.
+function factor(e, a, ps) {
+  let f = 1;
+  if (e.d.length) {
+    const k = e.k.map((i) => ps[i]), v = e.d.map((i) => ps[i]);
+    f *= k.length ? avg(k, power) / avg(v, power) : 1 / avg(v, (t) => 1 + 0.1 * t.stats.sur);
+    if (v.some((t) => t.angle === 'umile')) f *= 0.8;
+    if (k.some((t) => t.angle === 'spietato')) f *= 1.2;
+  }
+  if (givesSupply(e)) f *= 1 + 0.1 * a.stats.sur;
+  if (e.ally) f *= (1 + 0.1 * a.stats.cha) * (a.angle === 'affascinante' ? 1.5 : a.angle === 'spietato' ? 0.6 : 1);
+  if (a.order === 'nascondi' && e.n > 1) f *= 0.25;
+  if (a.order === 'caccia') f *= (e.k.includes(0) ? 2.5 : 1) * (e.d.includes(0) ? 1.2 : 1);
+  if (a.order === 'alleati' && e.ally) f *= 4;
+  if (a.order === 'provviste' && givesSupply(e)) f *= 3;
+  return f;
+}
+
 function round(s, pool, list, { status: withStatus, isDay }) {
   const lines = [];
-  const used = new Set();
+  // Chi si nasconde viene trovato solo il 40% delle volte.
+  const used = new Set(list.filter((t) => t.order === 'nascondi' && Math.random() < 0.6).map((t) => `h${t.id}`));
   const lethal = 1 + 0.2 * s.day;
   for (const a of shuffle(list)) {
     if (used.has(a.id) || !a.alive) continue;
@@ -292,14 +401,14 @@ function round(s, pool, list, { status: withStatus, isDay }) {
       const st = status(s, a, aliveCount, isDay);
       if (st) { lines.push(st); continue; }
     }
-    const others = shuffle(list.filter((t) => t.alive && !used.has(t.id) && t.zone === a.zone));
+    const others = shuffle(list.filter((t) => t.alive && !used.has(t.id) && !used.has(`h${t.id}`) && t.zone === a.zone));
     const cands = [];
     for (const e of pool) {
       if (!eligible(s, e, a, aliveCount)) continue;
       const ps = e.n > 1 ? partners(e, a, others) : [];
       if (ps) cands.push([e, ps]);
     }
-    const weights = cands.map(([e]) => e.wt * (e.d.length ? lethal : 1));
+    const weights = cands.map(([e, ps]) => e.wt * (e.d.length ? lethal : 1) * factor(e, a, [a, ...ps]));
     let r = Math.random() * weights.reduce((x, y) => x + y, 0);
     const [e, ps] = cands[weights.findIndex((w) => (r -= w) < 0)] || cands[0];
     ps.forEach((p) => used.add(p.id));
@@ -330,6 +439,8 @@ function hazard(s, h, endgame) {
   const all = s.arena.zones.map((z) => z.id).filter((id) => id !== 0);
   let zs = endgame ? all : (h.zones || shuffle(all).slice(0, 1 + rand(2)));
   const alive = aliveList(s);
+  const rebel = alive.find((t) => t.angle === 'ribelle' && t.zone !== 0);
+  if (rebel && !zs.includes(rebel.zone) && Math.random() < 0.5) zs = [...zs, rebel.zone]; // gli Strateghi puntano i ribelli
   if (!alive.some((t) => zs.includes(t.zone))) {
     const victim = pick(alive.filter((t) => t.zone !== 0)) || pick(alive);
     zs = [...zs, victim.zone];
@@ -339,7 +450,7 @@ function hazard(s, h, endgame) {
   const dead = [];
   const lines = hit.map((t) => {
     let line;
-    if (aliveList(s).length > 1 && Math.random() < (endgame ? 0.5 : 0.4)) {
+    if (aliveList(s).length > 1 && Math.random() < (endgame ? 0.5 : 0.4) * (1.3 - 0.06 * t.stats.agi)) {
       if (take(t, 'kit')) line = { text: fmt(s, STATUS.kitSave, [t]), ids: [t.id] };
       else { kill(s, t, []); dead.push(t.id); line = { text: fmt(s, pick(h.die), [t]), ids: [t.id], dead: [t.id] }; }
     } else {
@@ -350,6 +461,6 @@ function hazard(s, h, endgame) {
     if (t.alive) t.zone = pick(neighbors(s.arena, t.zone).filter((z) => !zs.includes(z))) ?? 0;
     return log(s, line);
   });
-  s.hl.push({ type: 'hazard', name: h.name, d: dead });
+  s.hl.push({ type: 'hazard', name: h.name, d: dead, survived: hit.filter((t) => t.alive).map((t) => t.id) });
   return { lines, hit };
 }

@@ -1,8 +1,8 @@
 // Interfaccia: schermate, cast, immagini, trasmissione, scheda tributo.
-import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=4';
-import { createGame, step, sponsor, queueHazard, queueFeast } from './engine.js?v=4';
-import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=4';
-import { commentary, HOSTS } from './commentary.js?v=4';
+import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=5';
+import { createGame, step, sponsor, setOrder, priceOf, rollStats, trainingScore, STATS, queueHazard, queueFeast } from './engine.js?v=5';
+import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=5';
+import { commentary, HOSTS } from './commentary.js?v=5';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,14 +15,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MODES = [
   { id: 'spettatore', icon: '📺', name: 'Spettatore', desc: 'Goditi lo spettacolo da Capitol City.', pts: ['La storia scorre turno dopo turno', 'Sponsor gratis a chi vuoi'] },
   { id: 'stratega', icon: '🎛️', name: 'Stratega', desc: 'Siedi nella sala di controllo dell\'arena.', pts: ['Scateni pericoli zona per zona', 'Indici il banchetto', 'Sponsor gratis'] },
-  { id: 'mentore', icon: '🎖️', name: 'Mentore', desc: 'Un solo tributo. Riportalo a casa.', pts: ['Budget limitato', 'Cresce con le imprese del tuo tributo', 'Sponsor solo per lui o lei'] },
+  { id: 'mentore', icon: '🎖️', name: 'Mentore', desc: 'Un distretto da riportare a casa.', pts: ['Addestramento, voti e intervista con Caesar', 'Ordini quotidiani ai tuoi tributi', 'Denaro dalla popolarità, sponsor sempre più cari'] },
 ];
 
 const saved = JSON.parse(localStorage.getItem('hg-settings') || '{}');
 let mode = saved.mode || 'spettatore';
 let arenaId = saved.arenaId || ARENAS[0].id;
 let voiceOn = !!saved.voice;
-let mentorId = 0;
+let mentorDistrict = saved.district || 12;
 let cast = loadCast();
 let selected = null; // card su cui incollare con Ctrl+V
 let game = null, map = null, auto = false, ticker = [], frames = [], cur = { p: 0, i: 0 }, lastP = -1;
@@ -32,7 +32,7 @@ function loadCast() {
   return PRESETS.e74.tributes.map((t) => ({ ...t, img: null }));
 }
 function save() {
-  localStorage.setItem('hg-settings', JSON.stringify({ mode, arenaId, voice: voiceOn }));
+  localStorage.setItem('hg-settings', JSON.stringify({ mode, arenaId, voice: voiceOn, district: mentorDistrict }));
   try { localStorage.setItem('hg-cast', JSON.stringify(cast)); } catch { alert('Spazio di salvataggio pieno: alcune immagini non verranno ricordate. Esporta il cast per non perderlo.'); }
 }
 // Valida i dati che arrivano da file importati o dal salvataggio.
@@ -50,6 +50,7 @@ function show(name) {
   document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.id !== `screen-${name}`; });
   document.querySelectorAll('#steps li').forEach((li) => li.classList.toggle('on', li.dataset.step === name));
   document.body.classList.toggle('ingame', name === 'game');
+  $('[data-step="training"]').hidden = mode !== 'mentore';
   if (name === 'setup') renderSetup();
   if (name !== 'game') stopAuto();
   window.scrollTo(0, 0);
@@ -136,8 +137,9 @@ function renderSetup() {
 }
 function renderMentor() {
   $('#mentor-pick').hidden = mode !== 'mentore';
-  mentorId = Math.min(mentorId, cast.length - 1);
-  $('#mentor-select').innerHTML = cast.map((t, i) => `<option value="${i}" ${i === mentorId ? 'selected' : ''}>${esc(t.name)} — Distretto ${t.district}</option>`).join('');
+  const ds = [...new Set(cast.map((t) => t.district))].sort((a, b) => a - b);
+  if (!ds.includes(mentorDistrict)) mentorDistrict = ds[ds.length - 1];
+  $('#mentor-select').innerHTML = ds.map((d) => `<option value="${d}" ${d === mentorDistrict ? 'selected' : ''}>Distretto ${d} — ${cast.filter((t) => t.district === d).map((t) => esc(t.name)).join(', ')}</option>`).join('');
 }
 
 const tribs = $('#tributes');
@@ -221,18 +223,99 @@ $('#arenas').addEventListener('click', (e) => {
   const b = e.target.closest('[data-arena]');
   if (b) { arenaId = b.dataset.arena; save(); renderSetup(); }
 });
-$('#mentor-select').addEventListener('change', (e) => { mentorId = +e.target.value; });
+$('#mentor-select').addEventListener('change', (e) => { mentorDistrict = +e.target.value; save(); });
+
+/* ---------- Centro d'addestramento (Mentore) ---------- */
+const STAT_LABEL = { str: '💪 Forza', agi: '🏃 Agilità', sur: '🌿 Sopravvivenza', cha: '✨ Carisma' };
+const ANGLE_INFO = {
+  umile: ['🙏 Umile', 'Poca fama, ma gli altri ti prendono meno di mira.', 'Che modestia! Capitol City adora chi non se la tira.'],
+  spietato: ['🗡️ Spietato', 'Colpisce più forte, ma trova alleati con fatica.', 'Brrr! Mi sono venuti i brividi, signore e signori.'],
+  affascinante: ['✨ Affascinante', 'Più fama e più alleanze.', 'Il pubblico è conquistato! Che sorriso!'],
+  ribelle: ['🔥 Ribelle', 'Fama altissima, ma gli Strateghi ti puntano con i pericoli.', 'Parole audaci... gli Strateghi stanno prendendo appunti.'],
+  innamorati: ['💞 Innamorati sventurati', 'Fama enorme per entrambi; partono già alleati.', 'Una storia d\'amore nell\'arena! Il pubblico è in lacrime!'],
+};
+const POINTS = 8;
+let prep = null, tStage = 1, shownStage = 0;
+
+function openTraining() {
+  const ids = cast.map((t, i) => i).filter((i) => cast[i].district === mentorDistrict);
+  if (!ids.length) return alert('Scegli un distretto che abbia almeno un tributo.');
+  const tribs = cast.map((t) => ({ ...t, name: t.name.trim() || 'Tributo', stats: rollStats(t.district), angle: null, score: null }));
+  prep = { ids, tribs, base: {}, left: {}, show: {} };
+  ids.forEach((i) => { prep.base[i] = { ...tribs[i].stats }; prep.left[i] = POINTS; prep.show[i] = 'str'; });
+  tStage = 1; shownStage = 0;
+  show('training');
+  renderTraining();
+}
+
+function renderTraining() {
+  const { ids, tribs } = prep;
+  const head = (i) => `<div class="thead" style="--dc:${dcolor(tribs[i].district)}">${avatar(tribs[i])}<div><b>${esc(tribs[i].name)}</b><small>Distretto ${tribs[i].district}</small></div></div>`;
+  const stages = ['Addestramento', 'Sessione privata', 'Intervista con Caesar'];
+  let body = '';
+  if (tStage === 1) {
+    body = `<p class="hint">Hai ${POINTS} punti per ogni tributo. Le caratteristiche contano per tutta la partita: la forza vince gli scontri, l'agilità salva dai pericoli, la sopravvivenza trova cibo e resiste alle ferite, il carisma porta alleati.</p>
+      <div class="tcards">${ids.map((i) => `<div class="tcard">${head(i)}<p class="left">Punti da assegnare: <b>${prep.left[i]}</b></p>
+        ${STATS.map((k) => `<div class="srow"><span>${STAT_LABEL[k]}</span><span class="sbar"><i style="width:${tribs[i].stats[k] * 10}%"></i></span><b>${tribs[i].stats[k]}</b>
+          <button class="ghost" data-st="${k}" data-i="${i}" data-d="-1" ${tribs[i].stats[k] <= prep.base[i][k] ? 'disabled' : ''} aria-label="Togli un punto">−</button>
+          <button class="ghost" data-st="${k}" data-i="${i}" data-d="1" ${!prep.left[i] || tribs[i].stats[k] >= 10 ? 'disabled' : ''} aria-label="Aggiungi un punto">+</button></div>`).join('')}</div>`).join('')}</div>
+      <div class="toolbar end"><button class="big glow" data-stage="2">Sessione privata →</button></div>`;
+  } else if (tStage === 2) {
+    const scored = tribs[0].score !== null;
+    body = `<p class="hint">Ogni tributo ha pochi minuti davanti agli Strateghi: scegli quale abilità mostrare. Il voto (da 1 a 12) decide quanta attenzione e quanti sponsor riceverà.</p>
+      <div class="tcards">${ids.map((i) => `<div class="tcard">${head(i)}<div class="items">${STATS.map((k) => `<button class="ghost" data-show="${k}" data-i="${i}" aria-pressed="${prep.show[i] === k}" ${scored ? 'disabled' : ''}>${STAT_LABEL[k]} ${tribs[i].stats[k]}</button>`).join('')}</div></div>`).join('')}</div>
+      ${scored ? `<h3 class="section-title">I voti degli Strateghi</h3><div class="scores">${[...tribs.keys()].sort((a, b) => tribs[b].score - tribs[a].score).map((i, n) => `<div class="score ${ids.includes(i) ? 'mine' : ''}" style="animation-delay:${n * 0.06}s">${avatar(tribs[i], 'small')}<span>${esc(tribs[i].name)}<small>D${tribs[i].district}</small></span><b>${tribs[i].score}</b></div>`).join('')}</div>
+        <div class="toolbar end"><button class="big glow" data-stage="3">Alle interviste →</button></div>`
+        : '<div class="toolbar end"><button class="big glow" id="evaluate">Presentati agli Strateghi</button></div>'}`;
+  } else {
+    const angles = Object.keys(ANGLE_INFO).filter((a) => a !== 'innamorati' || ids.length >= 2);
+    const ready = ids.every((i) => tribs[i].angle);
+    body = `<p class="hint">Caesar Flickerman ti aspetta sotto i riflettori. Che personaggio interpreterà ogni tributo?</p>
+      <div class="tcards">${ids.map((i) => `<div class="tcard">${head(i)}<p class="left">Voto: <b>${tribs[i].score}</b></p>
+        <div class="angles">${angles.map((a) => `<button class="angle ${tribs[i].angle === a ? 'on' : ''}" data-angle="${a}" data-i="${i}"><b>${ANGLE_INFO[a][0]}</b><small>${ANGLE_INFO[a][1]}</small></button>`).join('')}</div>
+        ${tribs[i].angle ? `<p class="caesar">🎙️ <i>«${ANGLE_INFO[tribs[i].angle][2]}»</i></p>` : ''}</div>`).join('')}</div>
+      <div class="toolbar end"><button class="big glow" id="enter" ${ready ? '' : 'disabled'}>Entra nell'arena →</button></div>`;
+  }
+  $('#training').classList.toggle('anim', shownStage !== tStage); // anima solo al cambio di fase, non a ogni clic
+  shownStage = tStage;
+  $('#training').innerHTML = `<div class="toolbar"><button class="ghost" data-back>← ${tStage === 1 ? 'Tributi' : stages[tStage - 2]}</button></div>
+    <h2 class="section-title">${stages[tStage - 1]} <small class="stagecount">${tStage}/3</small></h2>${body}`;
+}
+
+$('#training').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  const i = +b.dataset.i, t = prep.tribs[i];
+  if (b.dataset.st) { t.stats[b.dataset.st] += +b.dataset.d; prep.left[i] -= +b.dataset.d; }
+  if (b.dataset.show) prep.show[i] = b.dataset.show;
+  if (b.id === 'evaluate') prep.tribs.forEach((x, k) => { x.score = trainingScore(x.stats, prep.ids.includes(k) ? prep.show[k] : undefined); });
+  if (b.dataset.angle) {
+    const a = b.dataset.angle;
+    // Gli innamorati sono una coppia: la scelta vale per tutti i tributi del distretto.
+    if (a === 'innamorati') prep.ids.forEach((k) => { prep.tribs[k].angle = a; });
+    else { if (t.angle === 'innamorati') prep.ids.forEach((k) => { prep.tribs[k].angle = null; }); t.angle = a; }
+  }
+  if (b.dataset.stage) tStage = +b.dataset.stage;
+  if (b.hasAttribute('data-back')) { if (tStage === 1) return show('setup'); tStage--; if (tStage === 1) prep.tribs.forEach((x) => { x.score = null; }); }
+  if (b.id === 'enter') return startGame(prep.tribs);
+  renderTraining();
+});
 
 /* ---------- Trasmissione ---------- */
-$('#start').addEventListener('click', startGame);
-$('#replay').addEventListener('click', startGame);
+$('#start').addEventListener('click', () => (mode === 'mentore' ? openTraining() : startGame(cast.map((t) => ({ ...t, name: t.name.trim() || 'Tributo' })))));
+$('#replay').addEventListener('click', () => startGame(lastTribs)); // stessi tributi, stesse caratteristiche, nuova partita
 $('#quit').addEventListener('click', () => { if (confirm('Abbandonare la partita?')) { window.speechSynthesis?.cancel(); show('setup'); } });
 
-function startGame() {
+let lastTribs = null;
+function startGame(tribs) {
   const arena = ARENAS.find((a) => a.id === arenaId);
-  game = createGame({ tributes: cast.map((t) => ({ ...t, name: t.name.trim() || 'Tributo' })), arena, mode, mentorId });
-  map = mountMap($('#map'), game, openSheet);
-  if (mode === 'mentore') map.mark(mentorId);
+  lastTribs = tribs;
+  const mentorIds = mode === 'mentore' ? tribs.map((t, i) => i).filter((i) => tribs[i].district === mentorDistrict) : [];
+  game = createGame({ tributes: tribs, arena, mode, mentorIds });
+  picking = null;
+  map = mountMap($('#map'), game, openSheet, pickZone);
+  map.mark(mentorIds);
+  document.querySelector('[data-tab="sponsor"]').textContent = mode === 'mentore' ? 'Mentore' : 'Sponsor';
   $('#tab-gm').hidden = mode !== 'stratega';
   $('#gm-hazards').innerHTML = arena.hazards.map((h, i) => `<button data-h="${i}" class="ghost">${FX_ICON[h.fx] || '⚠️'} ${esc(h.name)}</button>`).join('');
   $('#sponsor-items').innerHTML = SPONSORS.map((s) => `<button data-sp="${s.key}" class="ghost">${s.icon} ${s.name}${mode === 'mentore' ? ` <small>${s.cost}</small>` : ''}</button>`).join('');
@@ -257,7 +340,7 @@ function snap() {
       id: t.id, zone: t.zone, alive: t.alive, ally: t.ally, hurt: t.hurt, hunger: t.hunger, items: t.items.map((i) => ({ ...i })),
       kills: t.kills, victims: [...t.victims], killedBy: t.killedBy, deathDay: t.deathDay, logLen: t.log.length,
     })),
-    factions: game.factions.map((f) => ({ ...f })), day: game.day, budget: game.budget,
+    factions: game.factions.map((f) => ({ ...f })), day: game.day, budget: game.budget, pops: game.tributes.map((t) => t.pop),
   };
 }
 const vt = (sn, id) => ({ ...game.tributes[id], ...sn.tributes[id] }); // nome/foto fissi + stato dell'istantanea
@@ -393,6 +476,54 @@ function news(res) {
   $('#ticker-track').innerHTML = [...ticker].reverse().map((t) => `<span>${esc(t)}</span>`).join('');
 }
 
+/* ---------- Pannello del mentore ---------- */
+const ORDER_INFO = {
+  libero: ['🎲', 'Libero'], nascondi: ['🫥', 'Nasconditi'], caccia: ['🏹', 'Caccia'], alleati: ['🤝', 'Cerca alleati'],
+  provviste: ['🍖', 'Provviste'], cornucopia: ['📯', 'Cornucopia'], zona: ['📍', 'Vai in una zona'],
+};
+let picking = null; // tributo che aspetta la scelta di una zona sulla mappa
+let panelSn = null; // istantanea mostrata: niente spoiler su morti e popolarità
+
+function renderMentorPanel(sn = panelSn) {
+  panelSn = sn;
+  const on = mode === 'mentore';
+  $('#mentor-panel').hidden = !on;
+  ['#budget', '#sponsor-target', '#sponsor-items', '#sponsor-msg'].forEach((s) => { $(s).hidden = on; });
+  if (!on) return;
+  $('#mentor-panel').innerHTML = `<p class="budget">Denaro: ${game.budget} 🪙 <small>· prezzi del giorno ${game.day}</small></p>`
+    + game.mentorIds.map((id) => {
+      const t = { ...game.tributes[id], ...sn.tributes[id], pop: sn.pops[id] };
+      const target = t.order === 'zona' ? ` → ${esc(game.arena.zones[t.target].name)}` : '';
+      return `<div class="mcard ${t.alive ? '' : 'out'}">
+        <div class="thead" style="--dc:${dcolor(t.district)}">${avatar(t, 'small')}<div><b class="linkname" data-id="${t.id}">${esc(t.name)}</b><small>${t.alive ? `Ordine: ${ORDER_INFO[t.order][1]}${target}` : `† ${dayName(t.deathDay)}`}</small></div></div>
+        <div class="popbar" title="Popolarità a Capitol City"><span>Popolarità</span><span class="sbar"><i style="width:${t.pop}%"></i></span><b>${t.pop}</b></div>
+        ${t.alive && !game.finished ? `<div class="items orders">${Object.entries(ORDER_INFO).map(([k, [ic, label]]) => `<button class="ghost" data-order="${k}" data-mid="${id}" aria-pressed="${t.order === k || picking === id && k === 'zona'}">${ic} ${label}</button>`).join('')}</div>
+        <div class="items">${SPONSORS.map((sp) => `<button class="ghost" data-msp="${sp.key}" data-mid="${id}" ${game.budget < priceOf(game, sp.key) ? 'disabled' : ''}>${sp.icon} ${sp.name} <small>${priceOf(game, sp.key)}</small></button>`).join('')}</div>` : ''}
+      </div>`;
+    }).join('') + `<p class="msg" id="mentor-msg">${picking !== null ? '📍 Clicca una zona sulla mappa.' : 'Gli ordini valgono dal prossimo turno, finché non li cambi.'}</p>`;
+}
+
+$('#mentor-panel').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || !game) return;
+  const id = +b.dataset.mid;
+  let msg = '';
+  if (b.dataset.order === 'zona') { picking = id; $('#map').classList.add('picking'); }
+  else if (b.dataset.order) { picking = null; $('#map').classList.remove('picking'); msg = setOrder(game, id, b.dataset.order) || ''; }
+  if (b.dataset.msp) msg = sponsor(game, id, b.dataset.msp) || `Inviato! Il paracadute arriverà a ${game.tributes[id].name} al prossimo turno.`;
+  renderMentorPanel();
+  if (msg) $('#mentor-msg').textContent = msg;
+});
+
+function pickZone(z) {
+  if (picking === null) return;
+  const err = setOrder(game, picking, 'zona', z);
+  picking = null;
+  $('#map').classList.remove('picking');
+  renderMentorPanel();
+  $('#mentor-msg').textContent = err || `Ordine dato: raggiungere ${game.arena.zones[z].name}.`;
+}
+
 /* ---------- Riepilogo dei giorni ---------- */
 function renderRecap() {
   const seen = frames.filter((f, p) => p <= cur.p || f.seen);
@@ -491,7 +622,8 @@ function renderSide(sn) {
   const alive = all.filter((t) => t.alive);
   $('#alive-count').textContent = `${alive.length}/${all.length} in vita`;
   $('#budget').textContent = mode === 'mentore' ? `Budget: ${game.budget} 🪙` : 'Sponsor illimitati';
-  const targets = (mode === 'mentore' ? alive.filter((t) => t.id === game.mentorId) : alive).filter((t) => game.tributes[t.id].alive);
+  renderMentorPanel(sn);
+  const targets = alive.filter((t) => game.tributes[t.id].alive);
   const curT = $('#sponsor-target').value;
   $('#sponsor-target').innerHTML = targets.map((t) => `<option value="${t.id}" ${String(t.id) === curT ? 'selected' : ''}>${esc(t.name)} (D${t.district})</option>`).join('')
     || '<option value="">Nessuno da sponsorizzare</option>';
@@ -526,15 +658,17 @@ function openSheet(id) {
     t.alive && (t.hurt ? '<span class="bad">🩸 Ferito</span>' : '<span class="ok">In salute</span>'),
     t.alive && `<span class="${hCls}">${hTxt}</span>`,
     t.alive && (f ? `<span style="color:${fcolor(f.id)}">⚑ ${esc(f.name)}</span>` : '<span>Solitario</span>'),
-    mode === 'mentore' && id === game.mentorId && '<span class="warn">🎖️ Il tuo tributo</span>',
+    game.mentorIds.includes(id) && '<span class="warn">🎖️ Il tuo tributo</span>',
   ].filter(Boolean).join('');
   const days = t.alive ? sn.day : t.deathDay;
-  const canSponsor = game.tributes[id].alive && !game.finished && (mode !== 'mentore' || id === game.mentorId);
+  const canSponsor = game.tributes[id].alive && !game.finished && mode !== 'mentore'; // il mentore usa il suo pannello
   $('#sheet-body').innerHTML = `
     <div class="sheet-head" style="--dc:${dcolor(t.district)}">${avatar(t)}<div><h3>${esc(t.name)}</h3>
       <p>Distretto ${t.district}${t.alive ? ` · 📍 ${esc(game.arena.zones[t.zone].name)}` : ''}</p><div class="chips">${chips}</div></div></div>
     <div class="sheet-body">
-      <div class="stats"><div><b>${t.kills}</b><small>uccisioni</small></div><div><b>${days}</b><small>giorni nell'arena</small></div><div><b>${t.items.length}</b><small>oggetti</small></div></div>
+      <div class="stats"><div><b>${t.kills}</b><small>uccisioni</small></div><div><b>${days}</b><small>giorni nell'arena</small></div><div><b>${t.score}</b><small>voto degli Strateghi</small></div></div>
+      <h4>Caratteristiche</h4>${STATS.map((k) => `<div class="srow"><span>${STAT_LABEL[k]}</span><span class="sbar"><i style="width:${t.stats[k] * 10}%"></i></span><b>${t.stats[k]}</b></div>`).join('')}
+      <div class="srow"><span>📣 Popolarità</span><span class="sbar"><i style="width:${sn.pops[id]}%"></i></span><b>${sn.pops[id]}</b></div>
       <h4>Inventario</h4><div class="inv">${t.items.length ? t.items.map((i) => `<span>${ICONS[i.cat]} ${esc(i.name)}</span>`).join('') : '<span class="hint">Vuoto</span>'}</div>
       ${t.alive ? `<h4>Alleati</h4><div class="inv">${allies.length ? allies.map((a) => `<span class="linkname" data-id="${a.id}">${esc(a.name)}</span>`).join('') : '<span class="hint">Nessuno: combatte da solo</span>'}</div>` : ''}
       ${t.victims.length ? `<h4>Vittime</h4><div class="inv">${t.victims.map((v) => `<span class="linkname" data-id="${v}">† ${esc(game.tributes[v].name)}</span>`).join('')}</div>` : ''}
@@ -580,7 +714,7 @@ function showEnd() {
   window.speechSynthesis?.cancel();
   const w = game.tributes[game.winner];
   $('#winner').innerHTML = w ? `<span class="crown">👑</span>${avatar(w, 'big')}<h2>${esc(w.name)}</h2><p>Distretto ${w.district} · ${w.kills} uccisioni · ${game.day} giorni nell'arena</p>
-    ${mode === 'mentore' ? `<p class="verdict">${w.id === game.mentorId ? 'Il tuo tributo è tornato a casa! 🎉' : 'Il tuo tributo non ce l\'ha fatta.'}</p>` : ''}` : '<h2>Nessun vincitore</h2>';
+    ${mode === 'mentore' ? `<p class="verdict">${game.mentorIds.includes(w.id) ? 'Il tuo tributo è tornato a casa! Il Distretto ' + w.district + ' festeggia 🎉' : 'Nessuno dei tuoi tributi ce l\'ha fatta.'}</p>` : ''}` : '<h2>Nessun vincitore</h2>';
   const top = [...game.tributes].sort((a, b) => b.kills - a.kills)[0];
   const first = game.tributes[game.deathOrder[0]];
   const runner = game.tributes[game.deathOrder[game.deathOrder.length - 1]];

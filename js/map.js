@@ -1,5 +1,5 @@
 // Mappa SVG dell'arena: terreno disegnato dalle zone, pericoli animati, segnalini dei tributi.
-import { DISTRICT_COLORS } from './data.js?v=4';
+import { DISTRICT_COLORS } from './data.js?v=5';
 
 const NS = 'http://www.w3.org/2000/svg';
 const W = 1000, H = 650, TOK = 17;
@@ -89,7 +89,7 @@ function arenaRaw(arena, { mini = false } = {}) {
 }
 
 // Disegna la mappa in un contenitore e restituisce le funzioni per aggiornarla.
-export function mountMap(el, s, onPick) {
+export function mountMap(el, s, onPick, onZone) {
   el.innerHTML = arenaSVG(s.arena);
   const svg = el.querySelector('svg'), fx = svg.querySelector('.fx-layer'), layer = svg.querySelector('.tok-layer');
   const toks = new Map();
@@ -133,6 +133,13 @@ export function mountMap(el, s, onPick) {
     fx.innerHTML = hazard ? hazard.zones.map((zid) => `<path class="fx fx-${hazard.fx}" d="${zonePath(s.arena, s.arena.zones[zid])}" filter="url(#fxnoise-g)"/>`).join('') : '';
   }
   const pulse = (ids) => ids.forEach((id) => { const g = toks.get(id); if (!g) return; g.classList.remove('hl'); void g.getBBox(); g.classList.add('hl'); });
-  const mark = (id) => toks.forEach((g, k) => g.classList.toggle('mine', k === id));
+  const mark = (ids) => toks.forEach((g, k) => g.classList.toggle('mine', ids.includes(k)));
+  // Clic sulla mappa (non su un segnalino): zona più vicina al punto, per gli ordini del mentore.
+  svg.addEventListener('click', (e) => {
+    if (!onZone || e.target.closest('.tok')) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    const z = s.arena.zones.reduce((b, z) => (Math.hypot(z.x - p.x, z.y - p.y) < Math.hypot(b.x - p.x, b.y - p.y) ? z : b));
+    onZone(z.id);
+  });
   return { update, pulse, mark };
 }
