@@ -8,7 +8,7 @@
 html { scroll-behavior: smooth; }
 body { margin: 0; color: var(--text); font: 15px/1.55 var(--body); min-height: 100vh;
   background: radial-gradient(ellipse 120% 70% at 50% -10%, #3b2a14 0%, transparent 60%), radial-gradient(ellipse at 50% 120%, #1d120a, transparent 60%), var(--bg); }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 h1, h2, h3 { font-family: var(--title); font-weight: 700; letter-spacing: .06em; }
 main { max-width: min(1900px, 98vw); margin: 0 auto; padding: 0 1.2rem 3rem; position: relative; z-index: 1; }
 [hidden] { display: none !important; }

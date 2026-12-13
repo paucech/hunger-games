@@ -1,13 +1,13 @@
 // Interfaccia: schermate, cast, immagini, trasmissione, scheda tributo.
-import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=13';
-import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE, playing, playerOptions, act, resolveScene, sceneInfo, useItem, atZone } from './engine.js?v=13';
-import { neighbors } from './arenas.js?v=13';
-import { emblem, EMBLEMS } from './emblems.js?v=13';
-import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=13';
-import { commentary, HOSTS } from './commentary.js?v=13';
-import { pools, health, phaseLabel, feastReady } from './editions.js?v=13';
-import { listEditions, currentEdition, setCurrent, cropImage } from './store.js?v=13';
-import { openSettings } from './settings.js?v=13';
+import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=14';
+import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE, playing, playerOptions, act, resolveScene, sceneInfo, useItem, atZone } from './engine.js?v=14';
+import { neighbors } from './arenas.js?v=14';
+import { emblem, EMBLEMS } from './emblems.js?v=14';
+import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=14';
+import { commentary, HOSTS } from './commentary.js?v=14';
+import { pools, health, phaseLabel, feastReady } from './editions.js?v=14';
+import { listEditions, currentEdition, setCurrent, cropImage } from './store.js?v=14';
+import { openSettings } from './settings.js?v=14';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

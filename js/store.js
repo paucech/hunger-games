@@ -1,5 +1,5 @@
 // Salvataggio delle edizioni nel browser e ritaglio delle immagini (foto del cast e loghi).
-import { baseEditions, copyEdition, sanitizeEdition } from './editions.js?v=13';
+import { baseEditions, copyEdition, sanitizeEdition } from './editions.js?v=14';
 
 const KEY = 'hg-editions', CUR = 'hg-edition';
 const BASES = baseEditions();

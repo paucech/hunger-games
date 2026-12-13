@@ -57,4 +57,4 @@ export const PRESETS = {
   },
 };
 
-export { ARENAS } from './arenas.js?v=13';
+export { ARENAS } from './arenas.js?v=14';
