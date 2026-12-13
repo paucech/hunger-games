@@ -1,6 +1,6 @@
 # ✅ Fatto (v=5) — Piano — nuova modalità Mentore (A + B + C + F)
 
-Stato: **da implementare**. Concordato il 2026-12-12. Le voci "proposta" sono scelte mie non ancora confermate.
+Stato: **implementato** il 2026-12-13. Concordato il 2026-12-12. Le voci "proposta" sono scelte mie non ancora confermate.
 
 ## Regole
 
