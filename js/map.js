@@ -1,5 +1,5 @@
 // Mappa SVG dell'arena: terreno disegnato dalle zone, pericoli animati, segnalini dei tributi.
-import { DISTRICT_COLORS } from './data.js?v=8';
+import { DISTRICT_COLORS } from './data.js?v=9';
 
 const NS = 'http://www.w3.org/2000/svg';
 const W = 1000, H = 650, TOK = 17;
@@ -76,6 +76,7 @@ function arenaRaw(arena, { mini = false } = {}) {
       <filter id="fxnoise"><feTurbulence type="fractalNoise" baseFrequency=".012" numOctaves="3"><animate attributeName="baseFrequency" values=".012;.02;.012" dur="9s" repeatCount="indefinite"/></feTurbulence><feDisplacementMap in="SourceGraphic" scale="40"/><feGaussianBlur stdDeviation="6"/></filter>
       <linearGradient id="gold" x1="0" x2="1"><stop offset="0" stop-color="#f6dd8a"/><stop offset=".5" stop-color="#d4a64a"/><stop offset="1" stop-color="#8a6420"/></linearGradient>
       <radialGradient id="vignette"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
+      <pattern id="fogpat" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="14" height="14" fill="#0b0d12" fill-opacity=".72"/><line x1="0" y1="0" x2="0" y2="14" stroke="#9fb3c8" stroke-opacity=".28" stroke-width="5"/></pattern>
       <clipPath id="tokclip"><circle r="${TOK - 2}"/></clipPath>
     </defs>
     <rect width="${W}" height="${H}" fill="${BASE[arena.base] || '#2a2a2a'}"/>
@@ -84,7 +85,7 @@ function arenaRaw(arena, { mini = false } = {}) {
     <rect width="${W}" height="${H}" fill="url(#vignette)"/>
     ${labels}
     ${mini ? '' : `<rect x="8" y="8" width="${W - 16}" height="${H - 16}" rx="28" class="forcefield"/>`}
-    <g class="fx-layer"></g><g class="plan-layer"></g><g class="tok-layer"></g>
+    <g class="fx-layer"></g><g class="fog-layer"></g><g class="plan-layer"></g><g class="tok-layer"></g>
   </svg>`;
 }
 
@@ -168,6 +169,13 @@ export function mountMap(el, s, onPick, onZone) {
   });
   const setPlacing = (p) => { placing = p; el.classList.toggle('placing', !!p); el.classList.toggle('aiming', !!p?.target); drawPlan(); };
   const setPlanned = (list) => { planned = list; drawPlan(); }; // [[zona, fx]] dei pericoli in programma
-  const fog = (zs) => { fogSet = zs; svg.querySelectorAll('.zone').forEach((p) => p.classList.toggle('fogged', !!zs && !zs.includes(+p.dataset.z))); };
+  // Nebbia: le zone fuori vista sono velate, tratteggiate e segnate con un punto di domanda.
+  const fogL = svg.querySelector('.fog-layer');
+  const fog = (zs) => {
+    fogSet = zs;
+    svg.querySelectorAll('.zone').forEach((p) => p.classList.toggle('fogged', !!zs && !zs.includes(+p.dataset.z)));
+    fogL.innerHTML = zs ? s.arena.zones.filter((z) => !zs.includes(z.id)).map((z) => `<path class="fogveil" d="${zonePath(s.arena, z)}" fill="url(#fogpat-g)"/><text class="fogq" x="${z.x}" y="${z.y}" dy=".35em">?</text>`).join('') : '';
+    el.classList.toggle('fogon', !!zs);
+  };
   return { update, pulse, mark, setPlacing, setPlanned, fog };
 }

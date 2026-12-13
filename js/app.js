@@ -1,10 +1,10 @@
 // Interfaccia: schermate, cast, immagini, trasmissione, scheda tributo.
-import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=8';
-import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE, playing, playerOptions, act, resolveScene, sceneInfo, useItem, atZone } from './engine.js?v=8';
-import { neighbors } from './arenas.js?v=8';
-import { emblem, EMBLEMS } from './emblems.js?v=8';
-import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=8';
-import { commentary, HOSTS } from './commentary.js?v=8';
+import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=9';
+import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE, playing, playerOptions, act, resolveScene, sceneInfo, useItem, atZone } from './engine.js?v=9';
+import { neighbors } from './arenas.js?v=9';
+import { emblem, EMBLEMS } from './emblems.js?v=9';
+import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=9';
+import { commentary, HOSTS } from './commentary.js?v=9';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -333,7 +333,9 @@ function startGame(tribs) {
   picking = null; choosingZone = null;
   map = mountMap($('#map'), game, openSheet, pickZone);
   map.mark(mode === 'tributo' ? [playerIdx] : mentorIds);
-  ['roster', 'factions'].forEach((k) => { document.querySelector(`[data-tab="${k}"]`).hidden = mode === 'tributo'; });
+  ['roster', 'factions', 'sponsor'].forEach((k) => { document.querySelector(`[data-tab="${k}"]`).hidden = mode === 'tributo'; });
+  $('#me-col').hidden = mode !== 'tributo';
+  $('.stage').classList.toggle('tributo', mode === 'tributo');
   $('.ticker').hidden = mode === 'tributo';
   selectTab('feed');
   document.querySelector('[data-tab="sponsor"]').textContent = { mentore: 'Mentore', stratega: 'Regia', tributo: 'Tu' }[mode] || 'Sponsor';
@@ -407,6 +409,14 @@ function render(anim) {
     lastP = cur.p;
   }
   $('#phase-title').textContent = res.title;
+  // Momento della giornata ben visibile; le scene del Tributo ereditano quello della fase da cui nascono.
+  let q = cur.p;
+  while (q > 0 && frames[q].res.phase === 'scene') q--;
+  const ph = frames[q].res.phase, dd = frames[q].after.day;
+  const [clk, cls] = { reaping: ['🔔 Mietitura', 'calm'], bloodbath: ['⚔️ Bagno di sangue', 'blood'], day: [`☀️ Giorno ${dd}`, 'day'], night: [`🌙 Notte ${dd}`, 'night'], fallen: [`🌆 Sera del giorno ${dd}`, 'night'], end: ['🏆 Finale', 'calm'] }[ph] || ['', 'calm'];
+  $('#clock').textContent = clk;
+  $('#clock').className = `clock ${cls}`;
+  $('#map').classList.toggle('night', ph === 'night' || ph === 'fallen');
   $('#phase-sub').textContent = res.subtitle;
   const shown = res.lines.slice(0, cur.i + 1);
   const intro = res.subtitle && res.phase !== 'reaping' ? `<li class="intro">${esc(res.subtitle)}</li>` : '';

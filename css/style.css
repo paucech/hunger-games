@@ -10,7 +10,7 @@ body { margin: 0; color: var(--text); font: 15px/1.55 var(--body); min-height: 1
   background: radial-gradient(ellipse 120% 70% at 50% -10%, #3b2a14 0%, transparent 60%), radial-gradient(ellipse at 50% 120%, #1d120a, transparent 60%), var(--bg); }
 button, input, select { font: inherit; color: inherit; }
 h1, h2, h3 { font-family: var(--title); font-weight: 700; letter-spacing: .06em; }
-main { max-width: 1400px; margin: 0 auto; padding: 0 1.2rem 3rem; position: relative; z-index: 1; }
+main { max-width: min(1900px, 98vw); margin: 0 auto; padding: 0 1.2rem 3rem; position: relative; z-index: 1; }
 [hidden] { display: none !important; }
 ::selection { background: var(--gold); color: #1a1408; }
 
@@ -135,7 +135,7 @@ kbd { border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 4
 @media (max-width: 1000px) { .stage { grid-template-columns: 1fr; } }
 .screenwrap { position: relative; border-right: 1px solid var(--line); }
 .map { position: relative; overflow: hidden; }
-.map svg { display: block; width: 100%; height: auto; }
+.map svg { display: block; width: 100%; height: auto; max-height: calc(100vh - 270px); min-height: 380px; }
 .controls { display: flex; align-items: center; gap: .6rem; padding: .7rem .9rem; border-top: 1px solid var(--line); background: #110e0b; }
 
 /* Mappa */
@@ -400,7 +400,7 @@ button.conclude { background: linear-gradient(180deg, #ffe9a8, var(--gold2) 50%,
 .aim[aria-pressed="true"] { border-color: #ff5252; color: #ff8a80; background: #ff525218; }
 
 /* Modalità Tributo */
-.zone.fogged { opacity: .28; transition: opacity .6s; }
+.zone.fogged { opacity: .55; }
 .tok.fogged { opacity: 0; pointer-events: none; }
 .fx-move { fill: #fff; opacity: .3; }
 .choices { margin: .6rem; background: linear-gradient(180deg, #2a1e0e, #1a140c); border: 1px solid var(--gold); border-radius: var(--r); padding: .8rem; box-shadow: 0 0 24px #e0b35422; animation: enter .4s both; }
@@ -422,3 +422,22 @@ button.conclude { background: linear-gradient(180deg, #ffe9a8, var(--gold2) 50%,
 .popbar.bad b, .popbar.bad span:first-child { color: #ff8a80; }
 .popbar.bad .sbar i { background: linear-gradient(90deg, #b3261e, #ff5252); }
 #me-panel .popbar { grid-template-columns: 7rem 1fr 2rem; }
+
+/* Colonna del tributo, momento della giornata, nebbia più visibile */
+.stage.tributo { grid-template-columns: 360px minmax(0, 1fr) 400px; }
+@media (max-width: 1300px) { .stage.tributo { grid-template-columns: 300px minmax(0, 1fr) 340px; } }
+.mecol { border-right: 1px solid var(--line); background: #0e0c0a; padding: .6rem; display: flex; flex-direction: column; gap: .6rem; overflow-y: auto; max-height: 820px; }
+.mecol .choices { margin: 0; }
+#me-panel .thead { margin-bottom: .4rem; }
+.clock { display: inline-flex; align-items: center; gap: .45rem; font-family: var(--title); font-weight: 700; letter-spacing: .08em; padding: .35rem .8rem; border-radius: 10px; border: 1px solid; font-size: .95rem; white-space: nowrap; }
+.clock.day { color: #2a1d05; background: linear-gradient(135deg, #ffe08a, #f2b84b); border-color: #ffd36a; box-shadow: 0 0 18px #f2b84b55; }
+.clock.night { color: #dfe8ff; background: linear-gradient(135deg, #1d2a5a, #0d1433); border-color: #4a62b8; box-shadow: 0 0 18px #4a62b855; }
+.clock.blood { color: #fff; background: linear-gradient(135deg, #8e1b1b, #4d0b0b); border-color: #d64545; }
+.clock.calm { color: var(--gold2); background: #ffffff0d; border-color: var(--line); }
+.map.night svg { filter: brightness(.72) saturate(.8); transition: filter .8s; }
+.map::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 20%, #3a5bd033, #050a2088); opacity: 0; transition: opacity .8s; }
+.map.night::after { opacity: 1; }
+.fog-layer { pointer-events: none; }
+.fogveil { stroke: #9fb3c8; stroke-opacity: .5; stroke-width: 2; stroke-dasharray: 6 6; }
+.fogq { fill: #c9d6e3; fill-opacity: .7; font-family: var(--title); font-size: 34px; font-weight: 700; text-anchor: middle; }
+.map.fogon::before { content: '🌫️ Le zone tratteggiate sono fuori dalla tua vista'; position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; background: #0b0d12d9; color: #c9d6e3; border: 1px solid #9fb3c855; border-radius: 99px; padding: .25rem .8rem; font-size: .78rem; pointer-events: none; white-space: nowrap; }

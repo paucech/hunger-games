@@ -1,8 +1,8 @@
 // Motore di simulazione: puro, senza DOM (testabile con node).
 // Novità v2: zone e spostamenti, alleanze reali, pericoli localizzati, cronologia e momenti salienti.
-import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=8';
-import { WEAPONS, SPONSORS } from './data.js?v=8';
-import { neighbors } from './arenas.js?v=8';
+import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=9';
+import { WEAPONS, SPONSORS } from './data.js?v=9';
+import { neighbors } from './arenas.js?v=9';
 
 const rand = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[rand(a.length)];
