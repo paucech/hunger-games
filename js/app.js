@@ -1,10 +1,10 @@
 // Interfaccia: schermate, cast, immagini, trasmissione, scheda tributo.
-import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=10';
-import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE, playing, playerOptions, act, resolveScene, sceneInfo, useItem, atZone } from './engine.js?v=10';
-import { neighbors } from './arenas.js?v=10';
-import { emblem, EMBLEMS } from './emblems.js?v=10';
-import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=10';
-import { commentary, HOSTS } from './commentary.js?v=10';
+import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=11';
+import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE, playing, playerOptions, act, resolveScene, sceneInfo, useItem, atZone } from './engine.js?v=11';
+import { neighbors } from './arenas.js?v=11';
+import { emblem, EMBLEMS } from './emblems.js?v=11';
+import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=11';
+import { commentary, HOSTS } from './commentary.js?v=11';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -341,7 +341,6 @@ function startGame(tribs) {
   $('.stage').classList.toggle('withcol', col);
   (col ? $('#me-col') : $('#tab-sponsor')).appendChild($('#ctrl'));
   $('.ticker').hidden = mode === 'tributo';
-  selectTab('feed');
   document.querySelector('[data-tab="sponsor"]').textContent = { mentore: 'Mentore', stratega: 'Regia', tributo: 'Tu' }[mode] || 'Sponsor';
   $('#gm-panel').hidden = mode !== 'stratega';
   gmSel = null; gmAim = false; gmMsg = '';
@@ -443,6 +442,7 @@ function render(anim) {
   $('#hazard-banner').hidden = !res.hazard;
   if (res.hazard) $('#hazard-banner').textContent = `${FX_ICON[res.hazard.fx] || '⚠️'} ${res.hazard.name}`;
 
+  if (mode === 'tributo') ['roster', 'factions'].forEach((k) => { document.querySelector(`[data-tab="${k}"]`).hidden = playing(game); });
   renderSide(panelSnap());
   syncButtons();
   renderChoices();
@@ -556,7 +556,7 @@ function renderMentorPanel(sn = panelSn) {
       <p class="odesc"><b>${ORDER_INFO[t.order][1]}${target}</b> — ${ORDER_INFO[t.order][2]}</p>`)}
     ${sec('🪂 Sponsor', `<div class="spgrid">${SPONSORS.map((sp) => `<button class="ghost" data-msp="${sp.key}" ${game.budget < priceOf(game, sp.key) ? 'disabled' : ''}><span>${sp.icon} ${sp.name}</span><small>💰 ${priceOf(game, sp.key)}</small></button>`).join('')}</div>`)}`}
     ${sec('👂 Voce di corridoio', game.rumor ? `<p class="rumor">«${esc(game.rumor)}»</p>`
-      : `<p class="hint">Un informatore di Capitol City ti dice cosa preparano gli Strateghi per il prossimo turno.</p><button class="ghost" data-rumor ${game.finished || game.budget < rumorPrice(game) ? 'disabled' : ''}>Paga l'informatore · 💰 ${rumorPrice(game)}</button>`)}
+      : `<p class="hint">Un informatore di Capitol City ti dice cosa preparano gli Strateghi per domani.</p><button class="ghost" data-rumor ${game.finished || game.budget < rumorPrice(game) ? 'disabled' : ''}>Paga l'informatore · 💰 ${rumorPrice(game)}</button>`)}
     <p class="msg" id="mentor-msg">${picking !== null ? '📍 Clicca una zona sulla mappa.' : ''}</p>`;
 }
 
@@ -590,6 +590,7 @@ function renderRecap() {
     const { res } = f;
     if (res.phase === 'reaping' || res.phase === 'end') return;
     const deaths = res.lines.flatMap((l) => l.dead || []);
+    const far = new Set(res.lines.filter((l) => l.far).flatMap((l) => l.dead));
     const allies = res.hl.filter((h) => h.type === 'ally' && h.fid).length;
     const chips = [
       res.hazard && `<span class="warn">${FX_ICON[res.hazard.fx] || '⚠️'} ${esc(res.hazard.name)}</span>`,
@@ -601,7 +602,7 @@ function renderRecap() {
     if (res.phase === 'fallen') return;
     blocks.push(`<button class="recap ${p === cur.p ? 'on' : ''}" data-frame="${p}">
       <b>${esc(res.title)}</b><span class="chips">${chips}</span>
-      <span class="rdeaths">${deaths.length ? deaths.map((d) => `${avatar({ ...game.tributes[d], alive: false }, 'small')}`).join('') + ` <small>${deaths.length} ${deaths.length === 1 ? 'caduto' : 'caduti'}</small>` : '<small>Nessun caduto</small>'}</span></button>`);
+      <span class="rdeaths">${deaths.length ? deaths.map((d) => (far.has(d) ? '<span class="av ini small dead" title="Un colpo di cannone lontano">?</span>' : avatar({ ...game.tributes[d], alive: false }, 'small'))).join('') + ` <small>${deaths.length} ${deaths.length === 1 ? 'caduto' : 'caduti'}</small>` : '<small>Nessun caduto</small>'}</span></button>`);
   });
   $('#recap').innerHTML = blocks.reverse().join('') || '<p class="hint">Il riepilogo comparirà dopo il bagno di sangue.</p>';
 }
@@ -729,7 +730,7 @@ function openSheet(id) {
     game.mentorIds.includes(id) && '<span class="warn">🎖️ Il tuo tributo</span>',
   ].filter(Boolean).join('');
   const days = t.alive ? sn.day : t.deathDay;
-  const canSponsor = game.tributes[id].alive && !game.finished && mode !== 'mentore'; // il mentore usa il suo pannello
+  const canSponsor = game.tributes[id].alive && !game.finished && (mode === 'spettatore' || mode === 'stratega'); // il mentore usa il suo pannello, il tributo non si sponsorizza da solo
   $('#sheet-body').innerHTML = `
     <div class="sheet-head" style="--dc:${dcolor(t.district)}">${avatar(t)}<div><h3>${esc(t.name)}</h3>
       <p>Distretto ${t.district}${t.alive ? ` · 📍 ${esc(game.arena.zones[t.zone].name)}` : ''}</p><div class="chips">${chips}</div></div></div>
@@ -829,7 +830,7 @@ function fogRes(res, before, after) {
   const lines = [];
   for (const l of res.lines) {
     if (l.ids.some(seen)) lines.push(l);
-    else if (l.dead?.length) lines.push({ text: '💥 Un colpo di cannone risuona in lontananza.', ids: [], dead: l.dead });
+    else if (l.dead?.length) lines.push({ text: '💥 Un colpo di cannone risuona in lontananza.', ids: [], dead: l.dead, far: true });
   }
   if (!lines.length) lines.push({ text: 'Intorno a te, l\'arena tace.', ids: [] });
   const hl = res.hl.filter((h) => !['kill', 'betray', 'death', 'ally', 'sponsor'].includes(h.type) || [...(h.k || []), ...(h.d || []), ...(h.ids || [])].some(seen));
@@ -920,7 +921,8 @@ function showEnd() {
     return `<tr style="animation-delay:${Math.min(i, 24) * 0.03}s"><td>${i + 1}</td><td>${avatar(t, 'small')} ${esc(t.name)}</td><td>${t.district}</td><td>${t.kills}</td><td>${by}</td><td>${t.alive ? '—' : dayName(t.deathDay)}</td></tr>`;
   }).join('');
   show('end');
-  confetti();
+  const lost = (mode === 'tributo' && game.winner !== game.player) || (mode === 'mentore' && !game.mentorIds.includes(game.winner));
+  if (w && !lost) confetti();
 }
 
 function confetti() {

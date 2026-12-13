@@ -1,8 +1,8 @@
 // Motore di simulazione: puro, senza DOM (testabile con node).
 // Novità v2: zone e spostamenti, alleanze reali, pericoli localizzati, cronologia e momenti salienti.
-import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=10';
-import { WEAPONS, SPONSORS } from './data.js?v=10';
-import { neighbors } from './arenas.js?v=10';
+import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=11';
+import { WEAPONS, SPONSORS } from './data.js?v=11';
+import { neighbors } from './arenas.js?v=11';
 
 const rand = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[rand(a.length)];
@@ -108,7 +108,7 @@ export function buyRumor(s) {
   if (u?.type === 'hazard') {
     const h = s.arena.hazards[u.index];
     const where = u.zones ? u.zones.map((z) => s.arena.zones[z].name).join(' e ') : 'tutta l\'arena';
-    s.rumor = `Gli Strateghi stanno preparando «${h.name}» ${when}: colpirà ${where}.`;
+    s.rumor = `Gli Strateghi stanno preparando “${h.name}” ${when}: colpirà ${where}.`;
   } else if (u?.type === 'feast') s.rumor = `${when[0].toUpperCase() + when.slice(1)} gli Strateghi annunceranno un banchetto alla Cornucopia.`;
   else s.rumor = 'Nella sala di controllo è tutto tranquillo: domani nessun pericolo in programma.';
   return { text: s.rumor };
@@ -188,7 +188,8 @@ export function step(s) {
     move(s);
     lines = deliver(s);
     const qs = s.queue.splice(0);
-    if (!qs.length && s.upcoming) qs.push(s.upcoming);
+    // L'evento pianificato (quello svelato dalle voci di corridoio) cade solo di giorno, e una volta sola.
+    if (phase === 'day' && s.upcoming) { if (!qs.length) qs.push(s.upcoming); s.upcoming = null; }
     const pool = phase === 'day' ? DAY : NIGHT;
     const opts = { status: true, isDay: phase === 'day' };
     const hit = new Set(), names = [];
@@ -353,7 +354,8 @@ function deliver(s) {
     const sp = SPONSORS.find((x) => x.key === key);
     give(t, key);
     s.hl.push({ type: 'sponsor', ids: [id], item: sp.name });
-    out.push(log(s, { text: STATUS.sponsor.replace('{g0}', `${sp.icon} ${sp.name.toLowerCase()}`), ids: [id], sponsor: true }));
+    const text = (id === s.player ? STATUS.sponsorMe : STATUS.sponsor).replace('{g0}', `${sp.icon} ${sp.name.toLowerCase()}`);
+    out.push(log(s, { text, ids: [id], sponsor: true }));
   }
   return out;
 }

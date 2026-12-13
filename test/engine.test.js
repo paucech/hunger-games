@@ -154,6 +154,11 @@ for (let r = 0; r < 200; r++) {
   }
 }
 assert.ok(checked > 50);
+// I pericoli pianificati cadono di giorno: senza Stratega, di notte non ne arrivano.
+for (let r = 0; r < 100; r++) {
+  const s = createGame({ tributes: PRESETS.e74.tributes, arena: ARENAS[r % ARENAS.length], mode: 'spettatore' });
+  while (!s.finished) { const res = step(s); assert.ok(res.phase !== 'night' || !res.hl.some((h) => h.type === 'hazard'), 'pericolo di notte'); }
+}
 console.log(`OK: difficoltà (giorni medi ${Object.entries(avgDays).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')}), ${checked} voci verificate`);
 console.log(`OK: caratteristiche (forte ${wStrong} vittorie su 600, debole ${wWeak})`);
 console.log(`OK: ${games} partite, ${(days / games).toFixed(1)} giorni di media, ${seenTexts.size} frasi diverse viste, alleanze ${alliances}, tradimenti ${betrayals}`);

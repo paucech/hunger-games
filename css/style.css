@@ -443,3 +443,8 @@ button.conclude { background: linear-gradient(180deg, #ffe9a8, var(--gold2) 50%,
 .map.fogon::before { content: '🌫️ Le zone tratteggiate sono fuori dalla tua vista'; position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; background: #0b0d12d9; color: #c9d6e3; border: 1px solid #9fb3c855; border-radius: 99px; padding: .25rem .8rem; font-size: .78rem; pointer-events: none; white-space: nowrap; }
 
 #me-col #ctrl .budget { margin-top: 0; }
+
+/* Le schermate fuori dai Giochi restano a larghezza di lettura; in gara le colonne laterali seguono l'altezza della mappa. */
+.screen:not(#screen-game) { max-width: 1400px; margin-left: auto; margin-right: auto; }
+@media (min-width: 1001px) { .stage > .side, .stage > .mecol { height: 0; min-height: 100%; max-height: none; } }
+@media (max-width: 1000px) { .stage.withcol { grid-template-columns: 1fr; } .mecol { border-right: 0; border-bottom: 1px solid var(--line); max-height: none; } }

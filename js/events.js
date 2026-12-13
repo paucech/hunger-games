@@ -101,7 +101,7 @@ export const DAY = [
   E('{0} fa la guardia mentre {1} si riposa.', { n: 2, rel: ['ally'] }),
   E('{0} e {1} pianificano la prossima mossa.', { n: 2, rel: ['ally'], wt: 1.5 }),
   E('{0} insegna a {1} a riconoscere le piante commestibili.', { n: 2, rel: ['ally'] }),
-  E('{0} medica la ferita di {1}.', { n: 2, rel: ['ally'], heal: [1] }),
+  E('{1} medica la ferita di {0}.', { n: 2, rel: ['ally'], cond: 'hurt', heal: [0] }),
   E('{0} e {1} litigano su chi debba fare la guardia.', { n: 2, rel: ['ally'] }),
   E('{0} e {1} litigano violentemente: l\'alleanza si spezza.', { n: 2, rel: ['ally'], leave: [0], minDay: 2 }),
   E('{0} lascia {f0} di nascosto e prosegue da sol{a0}.', { cond: 'allied', leave: [0], flee: true, minDay: 3, wt: 0.6 }),
@@ -249,5 +249,6 @@ export const STATUS = {
   starve: '{0} muore di fame e di sete.',
   eat: '{0} consuma le provviste e recupera le forze.',
   sponsor: 'Un paracadute argentato scende per {0}: {g0}!',
+  sponsorMe: 'Un paracadute argentato scende proprio davanti a te: {g0}!',
   kitSave: '{0} sta per morire, ma il kit di sopravvivenza l{a0} salva.',
 };
