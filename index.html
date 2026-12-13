@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@400;500;700&display=swap">
   <!-- ?v=N: aumentarlo a ogni pubblicazione, anche negli import dei file js/, così il browser non mescola file vecchi e nuovi -->
-  <link rel="stylesheet" href="css/style.css?v=6">
+  <link rel="stylesheet" href="css/style.css?v=7">
 </head>
 <body>
   <div class="embers" aria-hidden="true"></div>
@@ -101,7 +101,6 @@
             <button role="tab" data-tab="roster">Tributi</button>
             <button role="tab" data-tab="factions">Fazioni</button>
             <button role="tab" data-tab="sponsor">Sponsor</button>
-            <button role="tab" data-tab="gm" id="tab-gm" hidden>Strateghi</button>
           </nav>
           <div class="tab" id="tab-feed"><ul id="lines" class="lines"></ul></div>
           <div class="tab" id="tab-recap" hidden><div id="recap" class="recaps"></div></div>
@@ -109,16 +108,11 @@
           <div class="tab" id="tab-factions" hidden><div id="factions"></div></div>
           <div class="tab" id="tab-sponsor" hidden>
             <div id="mentor-panel"></div>
+            <div id="gm-panel" hidden></div>
             <p class="budget" id="budget"></p>
             <select id="sponsor-target" aria-label="Tributo da sponsorizzare"></select>
             <div id="sponsor-items" class="items"></div>
             <p id="sponsor-msg" class="msg"></p>
-          </div>
-          <div class="tab" id="tab-gm" hidden>
-            <p class="hint">Scegli cosa scatenare: avverrà al prossimo giorno o notte.</p>
-            <div id="gm-hazards" class="items"></div>
-            <button id="gm-feast" class="wide">🍽️ Indici il banchetto</button>
-            <p id="gm-msg" class="msg"></p>
           </div>
         </aside>
       </div>
@@ -141,6 +135,6 @@
   <dialog id="sheet" class="sheet"><div id="sheet-body"></div><button class="close ghost" id="sheet-close" aria-label="Chiudi">✕</button></dialog>
 
   <footer>Simulatore amatoriale ispirato all'universo di Suzanne Collins. Nessuna affiliazione con autori o editori.</footer>
-  <script type="module" src="js/app.js?v=6"></script>
+  <script type="module" src="js/app.js?v=7"></script>
 </body>
 </html>

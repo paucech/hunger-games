@@ -1,8 +1,8 @@
 // Motore di simulazione: puro, senza DOM (testabile con node).
 // Novità v2: zone e spostamenti, alleanze reali, pericoli localizzati, cronologia e momenti salienti.
-import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=6';
-import { WEAPONS, SPONSORS } from './data.js?v=6';
-import { neighbors } from './arenas.js?v=6';
+import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=7';
+import { WEAPONS, SPONSORS } from './data.js?v=7';
+import { neighbors } from './arenas.js?v=7';
 
 const rand = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[rand(a.length)];
@@ -62,7 +62,7 @@ export function createGame({ tributes, arena, mode, mentorIds = [], difficulty =
       };
     }),
     factions: [], day: 0, next: 'reaping', ending: false, finished: false, winner: null, label: '',
-    fallenSince: [], deathOrder: [], pending: [], queue: [], feastDone: false, hazardNow: null, hl: [],
+    fallenSince: [], deathOrder: [], pending: [], queue: [], targetUsed: false, feastDone: false, hazardNow: null, hl: [],
     budget: mode === 'mentore' ? 50 : Infinity,
   };
 }
@@ -126,7 +126,25 @@ function planNext(s) {
 }
 
 // Azioni dello Stratega: avvengono al prossimo giorno/notte.
-export const queueHazard = (s, index) => s.queue.push({ type: 'hazard', index });
+// Fino a MAX_QUEUE pericoli per turno, ognuno in una zona scelta; uno solo in tutta la partita può inseguire un tributo.
+export const MAX_QUEUE = 3;
+export const allowedZones = (s, index) => s.arena.hazards[index].zones || s.arena.zones.map((z) => z.id);
+export function queueHazard(s, index, { zone = null, target = null } = {}) {
+  const h = s.arena.hazards[index];
+  if (!h || s.finished) return 'Pericolo non valido.';
+  if (s.queue.filter((q) => q.type === 'hazard').length >= MAX_QUEUE) return `Al massimo ${MAX_QUEUE} pericoli per turno.`;
+  if (target !== null) {
+    if (s.targetUsed) return 'Hai già preso di mira un tributo in questa edizione.';
+    if (!s.tributes[target]?.alive) return 'Tributo non valido.';
+    s.targetUsed = true;
+  } else if (zone !== null && !allowedZones(s, index).includes(zone)) return `${h.name} non può colpire quella zona.`;
+  s.queue.push({ type: 'hazard', index, zone, target });
+  return null;
+}
+export function unqueue(s, i) {
+  const [q] = s.queue.splice(i, 1);
+  if (q?.target !== null && q?.target !== undefined) s.targetUsed = false;
+}
 export const queueFeast = (s) => { if (!s.feastDone && !s.queue.some((q) => q.type === 'feast')) s.queue.push({ type: 'feast' }); };
 
 export function step(s) {
@@ -165,26 +183,35 @@ export function step(s) {
     title = s.label = `${phase === 'day' ? 'Giorno' : 'Notte'} ${s.day}`;
     move(s);
     lines = deliver(s);
-    const q = s.queue.shift() || s.upcoming;
+    const qs = s.queue.splice(0);
+    if (!qs.length && s.upcoming) qs.push(s.upcoming);
     const pool = phase === 'day' ? DAY : NIGHT;
     const opts = { status: true, isDay: phase === 'day' };
-    if (q?.type === 'feast' && !s.feastDone) {
+    const hit = new Set(), names = [];
+    for (const q of qs.filter((x) => x.type === 'hazard')) {
+      const h = s.arena.hazards[q.index], tg = q.target !== null && q.target !== undefined ? s.tributes[q.target] : null;
+      if (tg && !tg.alive) { s.targetUsed = false; continue; } // bersaglio già morto: lo Stratega può riusarlo
+      const zs = tg ? [tg.zone] : q.zone !== null && q.zone !== undefined ? [q.zone] : q.zones;
+      const chosen = !!tg || (q.zone !== null && q.zone !== undefined); // scelta dello Stratega: niente zone aggiunte a caso
+      const r = hazard(s, h, s.day >= 12 && !chosen, zs, { chosen, target: tg });
+      lines.push(...r.lines);
+      r.hit.forEach((t) => hit.add(t));
+      names.push(h.name);
+      subtitle = names.length === 1 ? (tg ? `${h.intro} Sembra inseguire qualcuno...` : h.intro) : 'Gli Strateghi scatenano più orrori nello stesso turno.';
+    }
+    if (names.length) title = s.label = `${title} — ${names.join(' · ')}`;
+    const rest = () => aliveList(s).filter((t) => !hit.has(t));
+    if (qs.some((x) => x.type === 'feast') && !s.feastDone) {
       s.feastDone = true;
       title = s.label = `${title} — Il banchetto`;
       subtitle = 'Gli Strateghi annunciano un banchetto alla Cornucopia: ognuno troverà ciò di cui ha più bisogno.';
       s.hl.push({ type: 'feast' });
       const [go, stay] = [[], []];
-      aliveList(s).forEach((t) => (Math.random() < 0.6 ? go : stay).push(t));
+      rest().forEach((t) => (Math.random() < 0.6 ? go : stay).push(t));
       go.forEach((t) => { t.zone = 0; });
       lines.push(...round(s, FEAST, go, {}), ...round(s, pool, stay.filter((t) => t.alive), opts));
-    } else if (q?.type === 'hazard') {
-      const h = s.arena.hazards[q.index];
-      title = s.label = `${title} — ${h.name}`;
-      subtitle = h.intro;
-      const { lines: hl, hit } = hazard(s, h, s.day >= 12, q.zones);
-      lines.push(...hl, ...round(s, pool, aliveList(s).filter((t) => !hit.includes(t)), opts));
     } else {
-      lines.push(...round(s, pool, aliveList(s), opts));
+      lines.push(...round(s, pool, rest(), opts));
     }
     s.next = phase === 'day' ? 'fallen' : 'day';
   } else if (phase === 'fallen') {
@@ -466,22 +493,25 @@ function apply(s, e, ps) {
   return log(s, { text, ids: ps.map((p) => p.id), dead: e.d.map((i) => ps[i].id) });
 }
 
-function hazard(s, h, endgame, planned) {
+function hazard(s, h, endgame, planned, { chosen = false, target = null } = {}) {
   const all = s.arena.zones.map((z) => z.id).filter((id) => id !== 0);
   let zs = endgame ? all : (planned || h.zones || shuffle(all).slice(0, 1 + rand(2)));
   const alive = aliveList(s);
   const rebel = alive.find((t) => t.angle === 'ribelle' && t.zone !== 0);
-  if (rebel && !zs.includes(rebel.zone) && Math.random() < 0.5) zs = [...zs, rebel.zone]; // gli Strateghi puntano i ribelli
-  if (!alive.some((t) => zs.includes(t.zone))) {
+  if (!chosen && rebel && !zs.includes(rebel.zone) && Math.random() < 0.5) zs = [...zs, rebel.zone]; // gli Strateghi puntano i ribelli
+  if (!chosen && !alive.some((t) => zs.includes(t.zone))) {
     const victim = pick(alive.filter((t) => t.zone !== 0)) || pick(alive);
     zs = [...zs, victim.zone];
   }
-  s.hazardNow = { zones: zs, fx: h.fx, name: h.name };
+  const cur = { zones: zs, fx: h.fx, name: h.name };
+  const prev = s.hazardNow;
+  s.hazardNow = prev ? { ...prev, zones: [...prev.zones, ...zs], name: `${prev.name} · ${h.name}`, list: [...prev.list, cur] } : { ...cur, list: [cur] };
   const hit = shuffle(alive.filter((t) => zs.includes(t.zone)));
   const dead = [];
   const lines = hit.map((t) => {
     let line;
-    if (aliveList(s).length > 1 && Math.random() < Math.min(0.9, (endgame ? 0.5 : 0.4) * s.deadly * (1.3 - 0.06 * t.stats.agi))) {
+    const aim = t === target ? 1.6 : 1; // il bersaglio fatica di più a sfuggire
+    if (aliveList(s).length > 1 && Math.random() < Math.min(0.9, (endgame ? 0.5 : 0.4) * aim * s.deadly * (1.3 - 0.06 * t.stats.agi))) {
       if (take(t, 'kit')) line = { text: fmt(s, STATUS.kitSave, [t]), ids: [t.id] };
       else { kill(s, t, []); dead.push(t.id); line = { text: fmt(s, pick(h.die), [t]), ids: [t.id], dead: [t.id] }; }
     } else {

@@ -1,9 +1,9 @@
 // Interfaccia: schermate, cast, immagini, trasmissione, scheda tributo.
-import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=6';
-import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast } from './engine.js?v=6';
-import { emblem, EMBLEMS } from './emblems.js?v=6';
-import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=6';
-import { commentary, HOSTS } from './commentary.js?v=6';
+import { PRESETS, ARENAS, SPONSORS, DISTRICT_COLORS } from './data.js?v=7';
+import { createGame, step, sponsor, setOrder, priceOf, buyRumor, rumorPrice, rollStats, trainingScore, STATS, queueHazard, queueFeast, unqueue, allowedZones, MAX_QUEUE } from './engine.js?v=7';
+import { emblem, EMBLEMS } from './emblems.js?v=7';
+import { arenaSVG, mountMap, FACTION_COLORS } from './map.js?v=7';
+import { commentary, HOSTS } from './commentary.js?v=7';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -321,11 +321,11 @@ function startGame(tribs) {
   picking = null;
   map = mountMap($('#map'), game, openSheet, pickZone);
   map.mark(mentorIds);
-  document.querySelector('[data-tab="sponsor"]').textContent = mode === 'mentore' ? 'Mentore' : 'Sponsor';
-  $('#tab-gm').hidden = mode !== 'stratega';
-  $('#gm-hazards').innerHTML = arena.hazards.map((h, i) => `<button data-h="${i}" class="ghost">${FX_ICON[h.fx] || '⚠️'} ${esc(h.name)}</button>`).join('');
+  document.querySelector('[data-tab="sponsor"]').textContent = { mentore: 'Mentore', stratega: 'Regia' }[mode] || 'Sponsor';
+  $('#gm-panel').hidden = mode !== 'stratega';
+  gmSel = null; gmAim = false; gmMsg = '';
   $('#sponsor-items').innerHTML = SPONSORS.map((s) => `<button data-sp="${s.key}" class="ghost">${s.icon} ${s.name}${mode === 'mentore' ? ` <small>${s.cost}</small>` : ''}</button>`).join('');
-  $('#sponsor-msg').textContent = $('#gm-msg').textContent = '';
+  $('#sponsor-msg').textContent = '';
   ticker = [`Benvenuti agli Hunger Games: ${arena.name}`];
   frames = [];
   lastP = -1;
@@ -336,7 +336,7 @@ function startGame(tribs) {
   cur = { p: 0, i: startIndex(frames[0]) };
   render(true);
 }
-const FX_ICON = { fog: '🌫️', fire: '🔥', water: '🌊', beasts: '🐺', storm: '⚡', cold: '❄️', poison: '☠️', quake: '🪨', blood: '🩸' };
+const FX_ICON = { fog: '🌫️', fire: '🔥', water: '🌊', beasts: '🐺', storm: '⚡', cold: '❄️', poison: '☠️', quake: '💥', blood: '🩸' };
 
 /* ---------- Riproduzione: un fotogramma per fase, un passo per azione ---------- */
 // Istantanea dello stato: serve per tornare indietro senza svelare il futuro.
@@ -647,6 +647,7 @@ function renderSide(sn) {
   $('#alive-count').textContent = `${alive.length}/${all.length} in vita`;
   $('#budget').textContent = 'Sponsor illimitati';
   renderMentorPanel(sn);
+  renderGM();
   const targets = alive.filter((t) => game.tributes[t.id].alive);
   const curT = $('#sponsor-target').value;
   $('#sponsor-target').innerHTML = targets.map((t) => `<option value="${t.id}" ${String(t.id) === curT ? 'selected' : ''}>${esc(t.name)} (D${t.district})</option>`).join('')
@@ -721,17 +722,56 @@ $('#sponsor-items').addEventListener('click', (e) => {
   $('#sponsor-msg').textContent = err || `Inviato! Il paracadute arriverà a ${game.tributes[id].name} al prossimo turno.`;
   renderSide(panelSnap());
 });
-$('#gm-hazards').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-h]');
-  if (!b) return;
-  queueHazard(game, +b.dataset.h);
-  $('#gm-msg').textContent = `${game.arena.hazards[b.dataset.h].name}: in arrivo al prossimo turno.`;
+/* ---------- Regia dello Stratega ---------- */
+let gmSel = null, gmAim = false, gmMsg = '', gmMsgFor = '';
+const nextLabel = () => (game.next === 'day' || game.next === 'bloodbath' || game.next === 'reaping' ? `Giorno ${game.day + 1}` : `Notte ${game.day}`);
+
+function renderGM() {
+  if (mode !== 'stratega' || !game) return;
+  if (gmMsg) gmMsgFor ||= nextLabel();
+  const hz = game.arena.hazards;
+  const queued = game.queue.map((q, i) => {
+    const what = q.type === 'feast' ? '🍽️ Banchetto alla Cornucopia'
+      : `${FX_ICON[hz[q.index].fx] || '⚠️'} ${esc(hz[q.index].name)} → ${q.target !== null ? `🎯 insegue ${esc(game.tributes[q.target].name)}` : q.zone !== null ? esc(game.arena.zones[q.zone].name) : 'zona a caso'}`;
+    return `<li><span>${what}</span><button class="ghost" data-unq="${i}" title="Annulla" aria-label="Annulla">✕</button></li>`;
+  }).join('');
+  const full = game.queue.filter((q) => q.type === 'hazard').length >= MAX_QUEUE;
+  const sec = (title, body) => `<section class="msec"><h4>${title}</h4>${body}</section>`;
+  const help = gmSel === null ? 'Scegli un pericolo, poi passa sulla mappa: vedrai dove colpirà. Clicca per piazzarlo.'
+    : gmAim ? '🎯 Clicca il tributo da inseguire. Esc per annullare.' : 'Clicca una zona evidenziata sulla mappa. Esc per annullare.';
+  $('#gm-panel').innerHTML = sec('⚡ Pericoli', `<div class="gm-haz">${hz.map((h, i) => `<button class="ghost" data-h="${i}" aria-pressed="${gmSel === i}" ${full || game.finished ? 'disabled' : ''}>${FX_ICON[h.fx] || '⚠️'} ${esc(h.name)}</button>`).join('')}</div>
+      <button class="ghost aim" data-aim aria-pressed="${gmAim}" ${game.targetUsed || game.finished ? 'disabled' : ''}>${game.targetUsed ? '🎯 Bersaglio già usato in questa edizione' : '🎯 Prendi di mira un tributo (una volta sola)'}</button>
+      <p class="hint">${help}</p>`)
+    + sec(`📋 In programma · ${nextLabel()}`, `${queued ? `<ul class="gm-list">${queued}</ul>` : '<p class="hint">Niente: decideranno gli altri Strateghi.</p>'}
+      <button class="ghost wide" data-feast ${game.feastDone || game.queue.some((q) => q.type === 'feast') || game.finished ? 'disabled' : ''}>🍽️ ${game.feastDone ? 'Il banchetto c\'è già stato' : 'Indici il banchetto'}</button>
+      <p class="msg">${gmMsgFor === nextLabel() ? esc(gmMsg) : ''}</p>`)
+    + '<section class="msec"><h4>🪂 Sponsor</h4></section>';
+  map.setPlanned(game.queue.filter((q) => q.type === 'hazard').map((q) => [q.target !== null ? game.tributes[q.target].zone : q.zone, hz[q.index].fx]).filter(([z]) => z !== null));
+}
+
+function gmPlace(opts) {
+  gmMsgFor = '';
+  gmMsg = queueHazard(game, gmSel, opts) || `${game.arena.hazards[gmSel].name}: in programma per ${nextLabel()}.`;
+  gmStop();
+}
+function gmStop() { gmSel = null; gmAim = false; map.setPlacing(null); renderGM(); }
+function gmArm() {
+  if (gmSel === null) return map.setPlacing(null);
+  map.setPlacing({ fx: game.arena.hazards[gmSel].fx, allowed: allowedZones(game, gmSel), target: gmAim,
+    onPlace: (zone) => gmPlace({ zone }), onTarget: (target) => gmPlace({ target }) });
+}
+$('#gm-panel').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  gmMsg = ''; gmMsgFor = '';
+  if (b.dataset.h) gmSel = gmSel === +b.dataset.h ? null : +b.dataset.h;
+  if (b.hasAttribute('data-aim')) gmAim = !gmAim;
+  if (b.dataset.unq) unqueue(game, +b.dataset.unq);
+  if (b.hasAttribute('data-feast')) { queueFeast(game); gmMsg = `Banchetto indetto per ${nextLabel()}.`; }
+  gmArm();
+  renderGM();
 });
-$('#gm-feast').addEventListener('click', () => {
-  if (game.feastDone) { $('#gm-msg').textContent = 'Il banchetto c\'è già stato.'; return; }
-  queueFeast(game);
-  $('#gm-msg').textContent = 'Banchetto indetto per il prossimo turno.';
-});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && gmSel !== null) gmStop(); });
 
 /* ---------- Fine ---------- */
 function showEnd() {

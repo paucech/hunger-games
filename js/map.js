@@ -1,5 +1,5 @@
 // Mappa SVG dell'arena: terreno disegnato dalle zone, pericoli animati, segnalini dei tributi.
-import { DISTRICT_COLORS } from './data.js?v=6';
+import { DISTRICT_COLORS } from './data.js?v=7';
 
 const NS = 'http://www.w3.org/2000/svg';
 const W = 1000, H = 650, TOK = 17;
@@ -84,7 +84,7 @@ function arenaRaw(arena, { mini = false } = {}) {
     <rect width="${W}" height="${H}" fill="url(#vignette)"/>
     ${labels}
     ${mini ? '' : `<rect x="8" y="8" width="${W - 16}" height="${H - 16}" rx="28" class="forcefield"/>`}
-    <g class="fx-layer"></g><g class="tok-layer"></g>
+    <g class="fx-layer"></g><g class="plan-layer"></g><g class="tok-layer"></g>
   </svg>`;
 }
 
@@ -92,7 +92,9 @@ function arenaRaw(arena, { mini = false } = {}) {
 export function mountMap(el, s, onPick, onZone) {
   el.innerHTML = arenaSVG(s.arena);
   const svg = el.querySelector('svg'), fx = svg.querySelector('.fx-layer'), layer = svg.querySelector('.tok-layer');
-  const toks = new Map();
+  const toks = new Map(), plan = svg.querySelector('.plan-layer');
+  let placing = null; // { fx, allowed, onPlace(zone), target, onTarget(id) } mentre lo Stratega piazza un pericolo
+  const path = (zid, cls) => `<path class="${cls}" d="${zonePath(s.arena, s.arena.zones[zid])}"/>`;
   for (const t of s.tributes) {
     const g = document.createElementNS(NS, 'g');
     g.setAttribute('class', 'tok');
@@ -102,7 +104,9 @@ export function mountMap(el, s, onPick, onZone) {
     g.innerHTML = `<title>${esc(t.name)} — D${t.district}</title><circle class="ring" r="${TOK + 3}"/><circle r="${TOK}" fill="${color}"/>`
       + (t.img ? `<image href="${esc(t.img)}" x="${-TOK + 2}" y="${-TOK + 2}" width="${(TOK - 2) * 2}" height="${(TOK - 2) * 2}" clip-path="url(#tokclip-g)" preserveAspectRatio="xMidYMid slice"/>`
         : `<text class="tini" dy=".35em">${esc(ini)}</text>`);
-    g.addEventListener('click', () => onPick(t.id));
+    g.addEventListener('click', (e) => {
+      if (placing?.target) { e.stopPropagation(); placing.onTarget(t.id); } else onPick(t.id);
+    });
     layer.appendChild(g);
     toks.set(t.id, g);
   }
@@ -130,16 +134,35 @@ export function mountMap(el, s, onPick, onZone) {
       });
     }
     for (const t of tribs) toks.get(t.id).classList.toggle('dead', !t.alive);
-    fx.innerHTML = hazard ? hazard.zones.map((zid) => `<path class="fx fx-${hazard.fx}" d="${zonePath(s.arena, s.arena.zones[zid])}" filter="url(#fxnoise-g)"/>`).join('') : '';
+    fx.innerHTML = hazard ? (hazard.list || [hazard]).flatMap((h) => h.zones.map((zid) => `<path class="fx fx-${h.fx}" d="${zonePath(s.arena, s.arena.zones[zid])}" filter="url(#fxnoise-g)"/>`)).join('') : '';
   }
   const pulse = (ids) => ids.forEach((id) => { const g = toks.get(id); if (!g) return; g.classList.remove('hl'); void g.getBBox(); g.classList.add('hl'); });
   const mark = (ids) => toks.forEach((g, k) => g.classList.toggle('mine', ids.includes(k)));
-  // Clic sulla mappa (non su un segnalino): zona più vicina al punto, per gli ordini del mentore.
-  svg.addEventListener('click', (e) => {
-    if (!onZone || e.target.closest('.tok')) return;
+  const nearest = (e) => {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
-    const z = s.arena.zones.reduce((b, z) => (Math.hypot(z.x - p.x, z.y - p.y) < Math.hypot(b.x - p.x, b.y - p.y) ? z : b));
-    onZone(z.id);
+    return s.arena.zones.reduce((b, z) => (Math.hypot(z.x - p.x, z.y - p.y) < Math.hypot(b.x - p.x, b.y - p.y) ? z : b)).id;
+  };
+  let planned = [];
+  const drawPlan = (hover = null) => {
+    plan.innerHTML = planned.map(([zid, fxk]) => path(zid, `plan fx-${fxk}`)).join('')
+      + (placing && !placing.target ? placing.allowed.map((z) => path(z, 'allowed')).join('') : '')
+      + (hover !== null ? path(hover, `fx fx-${placing.fx} preview`) : '');
+  };
+  // Anteprima: passando col mouse si vede dove colpirà il pericolo.
+  svg.addEventListener('mousemove', (e) => {
+    if (!placing || placing.target) return;
+    const z = nearest(e);
+    drawPlan(placing.allowed.includes(z) ? z : null);
   });
-  return { update, pulse, mark };
+  svg.addEventListener('mouseleave', () => placing && drawPlan());
+  // Clic sulla mappa (non su un segnalino): zona più vicina al punto, per piazzare pericoli o dare ordini.
+  svg.addEventListener('click', (e) => {
+    if (e.target.closest('.tok')) return;
+    const z = nearest(e);
+    if (placing && !placing.target) { if (placing.allowed.includes(z)) placing.onPlace(z); return; }
+    if (onZone) onZone(z);
+  });
+  const setPlacing = (p) => { placing = p; el.classList.toggle('placing', !!p); el.classList.toggle('aiming', !!p?.target); drawPlan(); };
+  const setPlanned = (list) => { planned = list; drawPlan(); }; // [[zona, fx]] dei pericoli in programma
+  return { update, pulse, mark, setPlacing, setPlanned };
 }

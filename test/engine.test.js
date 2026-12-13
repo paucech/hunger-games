@@ -1,6 +1,6 @@
 // Self-check del motore: tante partite casuali in ogni arena e modalità.
 import assert from 'node:assert';
-import { createGame, step, sponsor, buyRumor, setOrder, priceOf, stepToward, rollStats, trainingScore, queueHazard, queueFeast, aliveList, members, MAX_ALLY, ORDERS } from '../js/engine.js';
+import { createGame, step, sponsor, unqueue, MAX_QUEUE, buyRumor, setOrder, priceOf, stepToward, rollStats, trainingScore, queueHazard, queueFeast, aliveList, members, MAX_ALLY, ORDERS } from '../js/engine.js';
 import { PRESETS, ARENAS } from '../js/data.js';
 import { neighbors } from '../js/arenas.js';
 
@@ -19,7 +19,12 @@ for (const arena of ARENAS) for (const mode of ['spettatore', 'stratega', 'mento
   const s = createGame({ tributes: tribs, arena, mode, mentorIds: mode === 'mentore' ? [22, 23] : [] });
   let guard = 0;
   while (!s.finished) {
-    if (mode === 'stratega' && Math.random() < 0.1) Math.random() < 0.5 ? queueFeast(s) : queueHazard(s, 0);
+    if (mode === 'stratega' && Math.random() < 0.15) {
+      const x = Math.random(), i = r % arena.hazards.length;
+      if (x < 0.3) queueFeast(s);
+      else if (x < 0.5) queueHazard(s, i, { target: aliveList(s)[0].id });
+      else queueHazard(s, i, { zone: arena.hazards[i].zones?.[0] ?? (r % arena.zones.length) });
+    }
     if (mode !== 'stratega' && Math.random() < 0.2) sponsor(s, mode === 'mentore' ? 23 : 0, 'medicina');
     if (mode === 'mentore' && Math.random() < 0.3) { const o = ORDERS[r % ORDERS.length]; setOrder(s, 22, o, o === 'zona' ? r % arena.zones.length : null); }
     const before = new Map(s.tributes.map((t) => [t.id, t.ally]));
@@ -57,6 +62,18 @@ assert.ok(setOrder(m, 4, 'zona', 99), 'zona inesistente');
 assert.strictEqual(setOrder(m, 4, 'zona', 3), null);
 m.day = 10;
 assert.ok(priceOf(m, 'acqua') > 15, 'i prezzi salgono');
+
+// Stratega: limiti di coda, un solo bersaglio, zone permesse.
+{
+  const s = createGame({ tributes: PRESETS.e74.tributes, arena: ARENAS[1], mode: 'stratega' });
+  assert.ok(queueHazard(s, 0, { zone: 5 }), 'il fulmine colpisce solo le dodici');
+  assert.strictEqual(queueHazard(s, 0, { target: 3 }), null);
+  assert.ok(queueHazard(s, 1, { target: 4 }), 'un solo bersaglio');
+  unqueue(s, 0);
+  assert.strictEqual(queueHazard(s, 1, { target: 4 }), null, 'annullato, il bersaglio torna disponibile');
+  for (let i = 0; i < MAX_QUEUE; i++) queueHazard(s, 2);
+  assert.strictEqual(s.queue.length, MAX_QUEUE);
+}
 
 // Percorso più breve e voti.
 assert.ok([1, 4].includes(stepToward(ARENAS[0], 6, 0)), 'dal dirupo alla Cornucopia si passa dal lago o dal bosco');

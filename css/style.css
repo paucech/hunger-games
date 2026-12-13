@@ -380,3 +380,21 @@ button.conclude { background: linear-gradient(180deg, #ffe9a8, var(--gold2) 50%,
 .spgrid button { font-size: .8rem; padding: .35rem .5rem; justify-content: space-between; }
 .spgrid small { color: var(--gold2); }
 .rumor { font-style: italic; color: #9fc4ff; margin: 0; font-size: .88rem; }
+
+/* Regia dello Stratega: piazzamento dei pericoli */
+.map.placing svg { cursor: crosshair; }
+.map.aiming .tok { cursor: crosshair; }
+.map.aiming .tok circle.ring { stroke: #ff5252; stroke-width: 3; stroke-dasharray: 4 3; }
+.plan-layer path { pointer-events: none; }
+.plan-layer .allowed { fill: #fff; opacity: .06; stroke: #fff; stroke-opacity: .35; stroke-width: 2; stroke-dasharray: 8 6; }
+.plan-layer .plan { opacity: .35; stroke: #fff; stroke-width: 3; stroke-dasharray: 10 8; animation: none; }
+.plan-layer .preview { opacity: .6; animation: none; }
+.gm-list { list-style: none; padding: 0; margin: .3rem 0 .6rem; display: grid; gap: .3rem; }
+.gm-list li { display: flex; align-items: center; gap: .5rem; background: #ffffff08; border: 1px solid var(--line); border-radius: 10px; padding: .3rem .5rem; font-size: .85rem; }
+.gm-list li span { flex: 1; }
+.gm-list button { padding: .1rem .5rem; }
+.gm-haz { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; }
+.gm-haz button { font-size: .8rem; padding: .4rem .5rem; justify-content: flex-start; text-align: left; }
+.gm-haz button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold2); background: #e0b35418; }
+.aim { width: 100%; margin-top: .4rem; }
+.aim[aria-pressed="true"] { border-color: #ff5252; color: #ff8a80; background: #ff525218; }
