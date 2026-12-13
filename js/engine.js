@@ -1,9 +1,9 @@
 // Motore di simulazione: puro, senza DOM (testabile con node).
 // Novità v2: zone e spostamenti, alleanze reali, pericoli localizzati, cronologia e momenti salienti.
-import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=15';
-import { WEAPONS, SPONSORS } from './data.js?v=15';
-import { neighbors } from './arenas.js?v=15';
-import { DEFAULT_PHASES, phaseLabel, HAZARD_LEVELS, feastReady } from './editions.js?v=15';
+import { BLOODBATH, DAY, NIGHT, FEAST, STATUS } from './events.js?v=16';
+import { WEAPONS, SPONSORS } from './data.js?v=16';
+import { neighbors } from './arenas.js?v=16';
+import { DEFAULT_PHASES, phaseLabel, HAZARD_LEVELS, feastReady } from './editions.js?v=16';
 
 const rand = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[rand(a.length)];
@@ -394,10 +394,13 @@ function log(s, line) {
   return line;
 }
 
-// Sostituisce {aN} {iN} {wN} {gN} {fN} {z}; lascia {N} (i nomi) alla UI.
-function fmt(s, text, ps, g = {}) {
-  return text.replace(/\{z\}/g, () => zoneOf(s, ps[0]).name).replace(/\{([aiwgf])(\d)\}/g, (_, c, i) => {
+// Sostituisce {aN} {iN} {wN} {gN} {hN} {fN} {m/f|N} {z}; lascia {N} (i nomi) alla UI.
+// {hN}: l'oggetto che P1 aveva (quello richiesto), letto prima che l'evento lo consumi. {m/f|N}: forma libera.
+function fmt(s, text, ps, g = {}, h = {}) {
+  return text.replace(/\{z\}/g, () => zoneOf(s, ps[0]).name).replace(/\{([^{}/|]+)\/([^{}/|]+)\|(\d)\}/g, (_, m, f, i) => (ps[i].gender === 'f' ? f : m))
+    .replace(/\{([aiwghf])(\d)\}/g, (_, c, i) => {
     const t = ps[i];
+    if (c === 'h') return h[i] || '';
     if (c === 'a') return t.gender === 'f' ? 'a' : 'o';
     if (c === 'i') return t.gender === 'f' ? 'le' : 'gli';
     if (c === 'w') return weapon(t) || 'le mani nude';
@@ -505,12 +508,13 @@ function round(s, pool, list, { status: withStatus, isDay }) {
 
 function apply(s, e, ps) {
   const g = {};
+  const need = e.need || (e.w && 'arma'), h = { 0: need && ps[0].items.find((x) => x.cat === need)?.name };
   (e.give || []).forEach(([i, cat, name]) => { g[i] = give(ps[i], cat, name); });
   (e.hurt || []).forEach((i) => { ps[i].hurt = true; });
   (e.heal || []).forEach((i) => { ps[i].hurt = false; });
   if (e.use) take(ps[0], e.use);
   if (e.eat) ps.forEach((p) => { p.hunger = 0; });
-  const text = fmt(s, e.t, ps, g); // prima di morti e cambi d'alleanza, così {f0} e {z} sono quelli del momento
+  const text = fmt(s, e.t, ps, g, h); // prima di morti e cambi d'alleanza, così {f0} e {z} sono quelli del momento
   const killers = e.k.map((k) => ps[k]);
   e.d.forEach((i) => kill(s, ps[i], killers));
   if (e.d.length) s.hl.push({ type: e.betray ? 'betray' : 'kill', k: killers.map((k) => k.id), d: e.d.map((i) => ps[i].id) });

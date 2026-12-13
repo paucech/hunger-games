@@ -538,3 +538,14 @@ button.edrow:hover { transform: none; filter: none; }
 .edlogo-col { display: flex; flex-direction: column; align-items: center; gap: .3rem; }
 @media (max-width: 600px) { .phgrid, .phgrid label { grid-template-columns: 1fr; } .phprev { min-width: 0; margin-bottom: .3rem; } .edgen { flex-direction: column; } }
 @media (max-width: 1000px) { .edlist { position: static; } }
+/* Editor eventi: gruppi delle opzioni avanzate e guida */
+.advgrp { border: 1px solid var(--line); border-radius: 10px; padding: .4rem .8rem .7rem; margin: .5rem 0; }
+.advgrp legend { color: var(--gold2); font-family: var(--title); font-size: .85rem; padding: 0 .3rem; }
+.advgrp > .hint { margin: 0 0 .4rem; font-size: .8rem; }
+.evguide { margin: 0 0 .6rem; }
+.evguide summary { cursor: pointer; color: var(--gold); font-size: .88rem; }
+.guide { max-height: 45vh; overflow: auto; background: #0f0d0b; border: 1px solid var(--line); border-radius: 8px; padding: .5rem .9rem; font-size: .85rem; line-height: 1.45; margin-top: .4rem; }
+.guide h4 { color: var(--gold2); font-family: var(--title); font-size: .85rem; margin: .7rem 0 .25rem; }
+.guide table { border-collapse: collapse; width: 100%; } .guide td { padding: .2rem .4rem; vertical-align: top; border-top: 1px solid var(--line); }
+.guide td:first-child { white-space: nowrap; } .guide code { color: var(--gold2); } .guide em { color: var(--muted); }
+.guide ol { padding-left: 1.2rem; } .guide li { margin-bottom: .4rem; }

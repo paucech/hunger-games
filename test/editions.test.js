@@ -23,8 +23,8 @@ assert.ok(errs({ t: toInternal('p1 e {arma}') }).some((x) => /segnaposto/i.test(
 assert.ok(errs({ phases: [] }).length, 'senza fasi');
 assert.ok(errs({ t: toInternal('P1 vede P5') }).some((x) => x.includes('P5')), 'P5 inesistente');
 assert.ok(errs({ t: toInternal('P1 vede P0') }).some((x) => x.includes('P0')), 'P0 inesistente');
-assert.ok(errs({ t: toInternal('P1 trova {oggetto P1}.') }).some((x) => /oggetto/i.test(x)), 'oggetto senza dono');
-assert.strictEqual(errs({ t: toInternal('P1 trova {oggetto P1}.'), give: [[0, 'cibo']] }).length, 0);
+assert.ok(errs({ t: toInternal('P1 trova {dono P1}.') }).some((x) => /dono/i.test(x)), 'dono senza dono');
+assert.strictEqual(errs({ t: toInternal('P1 trova {dono P1}.'), give: [[0, 'cibo']] }).length, 0);
 assert.ok(validateEvent(ev({ t: '{0} parla da solo.', n: 2 })).warnings.length, 'P2 non nominato: avviso');
 assert.strictEqual(validateEvent(ev({ t: '{0} parla da solo.', n: 2 })).errors.length, 0);
 for (const e of completa.events) assert.deepStrictEqual(validateEvent(e).errors, [], e.t);
@@ -129,3 +129,31 @@ for (const arena of ARENAS) for (let r = 0; r < 50; r++) {
   out.forEach((x) => x.lines.forEach((l) => assert.ok(!/\{[a-z]/.test(l.text), l.text)));
 }
 console.log(`OK: Classica (${classica.events.length} eventi)`);
+
+// «dono» = ciò che il tributo riceve, «oggetto» = ciò che P1 ha già (quello richiesto); forma libera maschile/femminile.
+assert.strictEqual(toInternal('{dono P2} e {oggetto P1}'), '{g1} e {h0}');
+assert.strictEqual(toReadable('{g1} e {h0}'), '{dono P2} e {oggetto P1}');
+assert.strictEqual(toInternal('P1 è {stanco/stanca P1}, {lui/lei P2} no'), '{0} è {stanco/stanca|0}, {lui/lei|1} no');
+assert.strictEqual(toReadable('{è stato/è stata|1}'), '{è stato/è stata P2}');
+assert.strictEqual(toInternal('ferit{o/a P1}'), 'ferit{a0}', 'o/a resta la scorciatoia');
+assert.ok(errs({ t: toInternal('P1 usa {oggetto P1}.') }).some((x) => /oggetto/i.test(x)), 'oggetto senza requisito');
+assert.strictEqual(errs({ t: toInternal('P1 usa {oggetto P1}.'), need: 'medicina' }).length, 0);
+assert.strictEqual(errs({ t: toInternal('P1 usa {oggetto P1}.'), w: true }).length, 0);
+assert.ok(errs({ t: toInternal('P1 e P2 usano {oggetto P2}.'), n: 2, need: 'cibo' }).length, 'solo P1 ha un requisito');
+assert.ok(errs({ t: toInternal('P1 e {lui/lei P2}') }).some((x) => x.includes('P2')), 'forma libera su tributo inesistente');
+assert.ok(errs({ t: toInternal('P1 {dono P1}') }).some((x) => /dono/i.test(x)), 'dono senza dono');
+{
+  const gift = [{ t: '{0} trova delle bende.', n: 1, k: [], d: [], wt: 1, give: [[0, 'medicina', 'le bende']] }];
+  const cure = [{ t: '{0} si cura con {h0}: {lui/lei|0} è {salvo/salva|0}.', n: 1, k: [], d: [], wt: 1, need: 'medicina', use: 'medicina' }, ...tinyPools().day];
+  let seen = 0;
+  for (let r = 0; r < 20; r++) {
+    const { s, out } = play({ events: { bloodbath: gift, day: cure, night: cure, feast: gift } });
+    out.forEach((x) => x.lines.filter((l) => l.text.includes('si cura con')).forEach((l) => {
+      const f = s.tributes[l.ids[0]].gender === 'f';
+      assert.strictEqual(l.text, `{0} si cura con le bende: ${f ? 'lei' : 'lui'} è ${f ? 'salva' : 'salvo'}.`);
+      seen++;
+    }));
+  }
+  assert.ok(seen > 0, 'evento con oggetto mai capitato');
+}
+console.log('OK: dono, oggetto e forma libera M/F');

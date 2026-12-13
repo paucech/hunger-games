@@ -1,7 +1,7 @@
 // Schermata Impostazioni › Edizioni: elenco delle edizioni, scheda Generale (nome, logo, fasi, pericoli) e scheda Eventi con l'editor.
-import { PRESETS, ARENAS } from './data.js?v=15';
-import { DEFAULT_PHASES, PHASE_KEYS, EVENT_PHASES, PHASE_NAMES, CATS, CONDS, KINDS, phaseLabel, toReadable, toInternal, validateEvent, health, copyEdition, exportEdition, sanitizeEdition } from './editions.js?v=15';
-import { listEditions, getEdition, currentEdition, setCurrent, saveEdition, deleteEdition, editableCopy, uniqueName, cropImage } from './store.js?v=15';
+import { PRESETS, ARENAS } from './data.js?v=16';
+import { DEFAULT_PHASES, PHASE_KEYS, EVENT_PHASES, PHASE_NAMES, CATS, CONDS, KINDS, phaseLabel, toReadable, toInternal, validateEvent, health, copyEdition, exportEdition, sanitizeEdition } from './editions.js?v=16';
+import { listEditions, getEdition, currentEdition, setCurrent, saveEdition, deleteEdition, editableCopy, uniqueName, cropImage } from './store.js?v=16';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,6 +14,40 @@ const COND_NAME = { hurt: 'è ferito', hungry: 'è affamato', solo: 'è da solo'
 const REL_NAME = { any: 'chiunque', ally: 'suo alleato', foe: 'non alleato', solo: 'senza alleanza' };
 const KIND_NAME = { cornucopia: 'Cornucopia', forest: 'bosco', jungle: 'giungla', water: 'acqua', rocks: 'rocce', meadow: 'prato', desert: 'deserto', salt: 'sale', ruins: 'rovine', ice: 'ghiaccio', swamp: 'palude' };
 const FREQ = [[0.4, 'Rara'], [1, 'Normale'], [2, 'Frequente']];
+// Guida dell'editor: ogni opzione spiegata, con esempi.
+const GUIDE = `<div class="guide">
+  <h4>1 · Il testo</h4>
+  <p>Scrivi la frase come apparirà in cronaca. <code>P1</code>, <code>P2</code>, <code>P3</code>, <code>P4</code> diventano i nomi dei tributi. P1 è sempre il protagonista: è a lui o a lei che si riferiscono le condizioni (cosa deve avere, se è ferito…). I pulsanti sopra la casella inseriscono i segnaposto dove si trova il cursore.</p>
+  <table>
+    <tr><td><code>{arma P1}</code></td><td>l'arma che P1 ha in mano, oppure «le mani nude». <em>P1 colpisce P2 con {arma P1}.</em></td></tr>
+    <tr><td><code>{oggetto P1}</code></td><td>l'oggetto che P1 <b>deve avere</b> (lo scegli in «Quando può capitare»). <em>P1 si fascia con {oggetto P1}.</em> → «…con delle bende».</td></tr>
+    <tr><td><code>{dono P2}</code></td><td>ciò che quel tributo <b>riceve</b> in questo evento (lo scegli in «Oggetti»). <em>P2 trova {dono P2} in una cassa.</em></td></tr>
+    <tr><td><code>{gruppo P1}</code></td><td>il nome dell'alleanza di P1, oppure «il gruppo».</td></tr>
+    <tr><td><code>{zona}</code></td><td>il nome della zona dell'arena dove si trova P1.</td></tr>
+  </table>
+  <h4>2 · Maschile e femminile</h4>
+  <p>Ogni tributo è M o F: lo scegli nella schermata dei tributi, accanto al nome. Il resto del testo resta com'è, quindi dove la parola cambia usa un segnaposto:</p>
+  <table>
+    <tr><td><code>{o/a P1}</code></td><td>la finale più comune. <em>P1 resta ferit{o/a P1}.</em> → «ferito» / «ferita».</td></tr>
+    <tr><td><code>{gli/le P1}</code></td><td><em>Lo sponsor {gli/le P1} manda acqua.</em></td></tr>
+    <tr><td><code>{maschile/femminile P1}</code></td><td>forma libera: scrivi la parola maschile, una barra e quella femminile. <em>{lui/lei P2}</em>, <em>{il/la P1}</em>, <em>{è stato/è stata P1}</em>, <em>{un alleato/un'alleata P3}</em>.</td></tr>
+  </table>
+  <p class="hint">Per frasi su più tributi insieme («sono feriti») scrivi in modo neutro: «restano tutti a terra», «nessuno dei due si salva». Il pulsante ⇄ M/F nell'anteprima scambia i sessi per controllare entrambe le versioni.</p>
+  <h4>3 · Fasi, tributi, frequenza</h4>
+  <p><b>Fasi</b>: quando può capitare (bagno di sangue = primo turno alla Cornucopia; banchetto = solo se indetto). <b>Tributi coinvolti</b>: quanti nomi usa la frase. <b>Frequenza</b>: quanto spesso viene scelto rispetto agli altri.</p>
+  <h4>4 · Cosa succede a ciascuno</h4>
+  <p><b>vive</b> · <b>ferito</b> (più debole finché non guarisce) · <b>muore</b>. <b>🗡️ uccide</b>: a chi spetta l'uccisione. Se qualcuno muore e nessuno uccide, la colpa è dell'arena.</p>
+  <h4>5 · Opzioni avanzate</h4>
+  <p><b>⏳ Quando può capitare</b> — filtri: l'evento viene scelto solo se tutto è vero. <em>P1 deve avere</em> un oggetto di quel tipo · <em>Solo se P1</em> è ferito, affamato, da solo o in un'alleanza · <em>P2 è</em> alleato di P1, non alleato o senza alleanza · <em>Solo dal giorno</em> N · solo in certe <em>zone</em> o <em>arene</em>.</p>
+  <p><b>🎒 Oggetti</b> — <em>P1 consuma</em> l'oggetto richiesto (sparisce dall'inventario) · <em>P1/P2… riceve</em> un oggetto; per le armi puoi dare un nome (es. «un tridente»), altrimenti ne viene scelta una.</p>
+  <p><b>✨ Cosa cambia dopo</b> — P1 guarisce · tutti mangiano · formano un'alleanza · P1 lascia la sua alleanza · tradimento (chi uccide era alleato di chi muore, e l'alleanza si rompe) · P1 si sposta in una zona vicina.</p>
+  <h4>6 · Tre esempi completi</h4>
+  <ol>
+    <li><em>P1 si fascia la gamba con {oggetto P1}: {è stato/è stata P1} fortunat{o/a P1}.</em><br>1 tributo · Giorno · P1 vive · <b>P1 deve avere</b> medicine · <b>Solo se P1</b> è ferito · <b>consuma</b> · <b>guarisce</b>.</li>
+    <li><em>P1 trova {dono P1} in una cassa abbandonata.</em><br>1 tributo · Giorno, Notte · <b>P1 riceve</b> arma, nome «un tridente».</li>
+    <li><em>P1 tende un agguato a P2 con {arma P1}: {lui/lei P2} non lo vede arrivare.</em><br>2 tributi · P1 vive e uccide · P2 muore · <b>P1 deve avere</b> arma · <b>P2 è</b> non alleato di P1.</li>
+  </ol>
+</div>`;
 
 let back = null, cur = null, tab = 'general', fPhase = 'all', fKind = 'all', fQuery = '', draft = null, maleFirst = true, hover = false, samples = null;
 // «Mio» = tutto ciò che non viene da un pacchetto di base (anche gli eventi importati): si può eliminare.
@@ -30,14 +64,16 @@ function sample() {
   return maleFirst ? pairs : [pairs[1], pairs[0], pairs[3], pairs[2]];
 }
 const GIFT = { arma: 'un\'arma', cibo: 'provviste', acqua: 'acqua', medicina: 'medicine', kit: 'un kit di sopravvivenza' };
-// give: i doni dell'evento, così {arma P1} e {oggetto P1} mostrano quello che il tributo riceve davvero.
-export function preview(t, ps = samples || (samples = sample()), give = []) {
-  return esc(t).replace(/\{([aiwgf]?)(\d)\}|\{z\}/g, (m, c, i) => {
+const HAVE = { arma: 'un coltello', cibo: 'un pezzo di pane', acqua: 'una borraccia', medicina: 'delle bende', kit: 'una corda' };
+// ev: l'evento (give, need, w), così {arma P1}, {dono P1} e {oggetto P1} mostrano ciò che il tributo ha o riceve davvero.
+export function preview(t, ps = samples || (samples = sample()), ev = {}) {
+  const give = ev.give || [], need = ev.need || (ev.w && 'arma');
+  return esc(t).replace(/\{([^{}/|]+)\/([^{}/|]+)\|(\d)\}/g, (_, m, f, i) => ((ps[+i]?.gender === 'f') ? f : m)).replace(/\{([aiwghf]?)(\d)\}|\{z\}/g, (m, c, i) => {
     if (m === '{z}') return '<i>il bosco fitto</i>';
     const p = ps[+i] || { name: `P${+i + 1}`, gender: 'm' }, f = p.gender === 'f', g = give.find((x) => x[0] === +i);
     if (!c) return `<b>${esc(String(p.name || `P${+i + 1}`).trim() || `P${+i + 1}`)}</b>`;
     const item = g ? esc(g[2] || GIFT[g[1]]) : null;
-    return { a: f ? 'a' : 'o', i: f ? 'le' : 'gli', w: `<i>${g?.[1] === 'arma' ? item : 'un coltello'}</i>`, g: `<i>${item || 'una borraccia'}</i>`, f: '<i>I Lupi</i>' }[c];
+    return { a: f ? 'a' : 'o', i: f ? 'le' : 'gli', w: `<i>${g?.[1] === 'arma' ? item : 'un coltello'}</i>`, g: `<i>${item || 'una borraccia'}</i>`, h: `<i>${HAVE[need] || 'qualcosa'}</i>`, f: '<i>I Lupi</i>' }[c];
   });
 }
 
@@ -138,7 +174,7 @@ function renderList() {
   $('#ev-count').textContent = `${list.length} eventi${list.length !== e.events.length ? ` su ${e.events.length}` : ''} · i nomi sono presi dal tuo cast`;
   $('#ev-list').innerHTML = list.map((v) => `<li class="evrow ${v.on ? '' : 'off'}">
       <label class="sw" title="Accendi o spegni"><input type="checkbox" data-toggle="${esc(v.id)}" ${v.on ? 'checked' : ''} aria-label="Acceso: ${esc(toReadable(v.t))}"><span></span></label>
-      <span class="evtext">${preview(v.t, ps)}</span>
+      <span class="evtext">${preview(v.t, ps, v)}</span>
       <span class="evmeta">${v.phases.map((p) => `<span title="${PHASE_NAMES[p]}">${PH_ICON[p]}</span>`).join('')}${v.d.length ? '<span title="Fatale">💀</span>' : ''}${mine(v) ? '<span title="Scritto da te">✍️</span>' : ''}</span>
       <span class="evbtn"><button class="ghost icon" data-edit="${esc(v.id)}" title="Modifica" aria-label="Modifica">✎</button><button class="ghost icon" data-dupev="${esc(v.id)}" title="Duplica" aria-label="Duplica">⧉</button>${mine(v) ? `<button class="ghost icon" data-delev="${esc(v.id)}" title="Elimina" aria-label="Elimina">🗑</button>` : ''}</span></li>`).join('')
     || '<li class="hint">Nessun evento con questi filtri.</li>';
@@ -282,6 +318,7 @@ document.body.appendChild(dlg);
 function openEditor(src) {
   draft = src ? { ...structuredClone(src), text: toReadable(src.t) } : { id: null, on: true, phases: [fPhase === 'all' ? 'day' : fPhase], n: 1, k: [], d: [], wt: 1, text: '' };
   draft.orig = draft.text;
+  if (draft.w) { draft.need = draft.need || 'arma'; if (draft.use) draft.use = draft.need; delete draft.w; } // «deve avere un'arma» = «deve avere: arma»
   renderEditor();
   dlg.showModal();
   $('#evt', dlg).focus();
@@ -308,13 +345,14 @@ function renderEditor() {
   const ins = (txt, label) => `<button class="ghost tok" data-ins="${esc(txt)}" type="button">${label}</button>`;
   const out = (i) => (draft.d.includes(i) ? 'muore' : (draft.hurt || []).includes(i) ? 'ferito' : 'vive');
   const giveOf = (i) => (draft.give || []).find((g) => g[0] === i);
-  const adv = draft.advOpen ?? !!(draft.w || draft.need || draft.give?.length || draft.eat || draft.heal || draft.rel || draft.ally || draft.leave || draft.betray || draft.flee || draft.cond || draft.minDay || draft.zk || draft.arena);
+  const adv = draft.advOpen ?? !!(draft.need || draft.give?.length || draft.eat || draft.heal || draft.rel || draft.ally || draft.leave || draft.betray || draft.flee || draft.cond || draft.minDay || draft.zk || draft.arena);
   dlg.innerHTML = `<form method="dialog" class="evform">
     <h3>${draft.id ? 'Modifica evento' : 'Nuovo evento'}</h3>
+    <details class="evguide" ${draft.guideOpen ? 'open' : ''}><summary>❓ Guida: come si crea un evento</summary>${GUIDE}</details>
     <label class="lbl" for="evt">Testo</label>
-    <div class="inserts">${P.map((i) => ins(`P${i + 1}`, `P${i + 1}`)).join('')}<span class="sep"></span>${P.map((i) => ins(`{o/a P${i + 1}}`, `o/a P${i + 1}`)).join('')}<span class="sep"></span>${ins('{arma P1}', 'arma P1')}${P.map((i) => ins(`{oggetto P${i + 1}}`, `oggetto P${i + 1}`)).join('')}${ins('{gruppo P1}', 'gruppo P1')}${ins('{zona}', 'zona')}</div>
+    <div class="inserts">${P.map((i) => ins(`P${i + 1}`, `P${i + 1}`)).join('')}<span class="sep"></span>${P.map((i) => ins(`{o/a P${i + 1}}`, `o/a P${i + 1}`)).join('')}<span class="sep"></span>${ins('{lui/lei P1}', 'lui/lei P1')}<span class="sep"></span>${ins('{arma P1}', 'arma P1')}${ins('{oggetto P1}', 'oggetto P1')}${P.map((i) => ins(`{dono P${i + 1}}`, `dono P${i + 1}`)).join('')}<span class="sep"></span>${ins('{gruppo P1}', 'gruppo P1')}${ins('{zona}', 'zona')}</div>
     <textarea id="evt" rows="2" maxlength="260" placeholder="Es.: P1 uccide a sassate P2">${esc(draft.text)}</textarea>
-    <div class="evprev"><span>Anteprima:</span> <span id="evprev">${draft.text.trim() ? preview(e.t, undefined, e.give) : '<i class="hint">scrivi qualcosa…</i>'}</span> <button class="ghost tok" type="button" data-swap title="Scambia maschile e femminile">⇄ M/F</button></div>
+    <div class="evprev"><span>Anteprima:</span> <span id="evprev">${draft.text.trim() ? preview(e.t, undefined, e) : '<i class="hint">scrivi qualcosa…</i>'}</span> <button class="ghost tok" type="button" data-swap title="Scambia maschile e femminile">⇄ M/F</button></div>
     <ul class="everr">${v.errors.map((x) => `<li class="bad">⛔ ${esc(x)}</li>`).join('')}${v.warnings.map((x) => `<li class="warn">⚠️ ${esc(x)}</li>`).join('')}</ul>
     <div class="evgrid">
       <div><label class="lbl">Fasi</label><div class="seg2">${EVENT_PHASES.map((p) => `<button class="ghost" type="button" data-ph="${p}" aria-pressed="${draft.phases.includes(p)}">${PH_ICON[p]} ${PHASE_NAMES[p]}</button>`).join('')}</div></div>
@@ -326,23 +364,32 @@ function renderEditor() {
       <label class="sw"><input type="checkbox" data-kill="${i}" ${draft.k.includes(i) ? 'checked' : ''} ${out(i) === 'muore' ? 'disabled' : ''}><span>🗡️ uccide</span></label></div>`).join('')}</div>
     <p class="hint">${e.d.length ? `💀 Evento fatale${e.k.length ? '' : ': senza nessuno che uccide, la colpa è dell\'arena'}.` : '🕊️ Evento non fatale.'}</p>
     <details class="advanced" ${adv ? 'open' : ''}><summary>Opzioni avanzate</summary>
-      <div class="advgrid">
-        <label class="sw"><input type="checkbox" data-flag="w" ${draft.w ? 'checked' : ''}><span>P1 deve avere un'arma</span></label>
-        <label>P1 deve avere <select data-sel="need"><option value="">—</option>${CATS.map((c) => `<option value="${c}" ${draft.need === c ? 'selected' : ''}>${CAT_NAME[c]}</option>`).join('')}</select></label>
-        <label class="sw"><input type="checkbox" data-flag="use" ${draft.use ? 'checked' : ''} ${draft.need || draft.w ? '' : 'disabled'}><span>…e lo consuma</span></label>
-        ${P.map((i) => { const g = giveOf(i); return `<label>P${i + 1} riceve <select data-give="${i}"><option value="">—</option>${CATS.map((c) => `<option value="${c}" ${g?.[1] === c ? 'selected' : ''}>${CAT_NAME[c]}</option>`).join('')}</select>${g?.[1] === 'arma' ? ` <input data-givename="${i}" value="${esc(g[2] || '')}" placeholder="nome (facoltativo)" maxlength="40">` : ''}</label>`; }).join('')}
-        <label class="sw"><input type="checkbox" data-flag="eat" ${draft.eat ? 'checked' : ''}><span>Tutti mangiano (fame azzerata)</span></label>
-        <label class="sw"><input type="checkbox" data-flag="heal" ${draft.heal?.length ? 'checked' : ''}><span>P1 guarisce dalle ferite</span></label>
-        ${P.slice(1).map((i) => `<label>P${i + 1} è <select data-rel="${i - 1}">${Object.entries(REL_NAME).map(([r, l]) => `<option value="${r}" ${(draft.rel?.[i - 1] || 'any') === r ? 'selected' : ''}>${l}${r === 'ally' || r === 'foe' ? ' di P1' : ''}</option>`).join('')}</select></label>`).join('')}
-        ${n > 1 ? `<label class="sw"><input type="checkbox" data-flag="ally" ${draft.ally ? 'checked' : ''}><span>Formano un'alleanza</span></label>` : ''}
-        <label class="sw"><input type="checkbox" data-flag="leave" ${draft.leave?.length ? 'checked' : ''}><span>P1 lascia la sua alleanza</span></label>
-        ${n > 1 ? `<label class="sw"><input type="checkbox" data-flag="betray" ${draft.betray ? 'checked' : ''}><span>Tradimento (chi uccide era alleato)</span></label>` : ''}
-        <label class="sw"><input type="checkbox" data-flag="flee" ${draft.flee ? 'checked' : ''}><span>P1 si sposta in un'altra zona</span></label>
-        <label>Solo se P1 <select data-sel="cond"><option value="">—</option>${CONDS.map((c) => `<option value="${c}" ${draft.cond === c ? 'selected' : ''}>${COND_NAME[c]}</option>`).join('')}</select></label>
-        <label>Solo dal giorno <input type="number" data-num="minDay" min="0" max="30" value="${draft.minDay || 0}"></label>
-      </div>
-      <label class="lbl">Solo in queste zone <small>(nessuna = ovunque)</small></label><div class="seg2 small">${KINDS.map((k) => `<button class="ghost" type="button" data-zk="${k}" aria-pressed="${!!draft.zk?.includes(k)}">${KIND_NAME[k]}</button>`).join('')}</div>
-      <label class="lbl">Solo in queste arene <small>(nessuna = tutte)</small></label><div class="seg2 small">${ARENAS.map((a) => `<button class="ghost" type="button" data-ar="${a.id}" aria-pressed="${!!draft.arena?.includes(a.id)}">${esc(a.name)}</button>`).join('')}</div>
+      <fieldset class="advgrp"><legend>⏳ Quando può capitare</legend><p class="hint">Se una di queste condizioni non è vera, l'evento non viene scelto.</p>
+        <div class="advgrid">
+          <label>P1 deve avere <select data-sel="need"><option value="">— niente</option>${CATS.map((c) => `<option value="${c}" ${draft.need === c ? 'selected' : ''}>${CAT_NAME[c]}</option>`).join('')}</select></label>
+          <label>Solo se P1 <select data-sel="cond"><option value="">— sempre</option>${CONDS.map((c) => `<option value="${c}" ${draft.cond === c ? 'selected' : ''}>${COND_NAME[c]}</option>`).join('')}</select></label>
+          ${P.slice(1).map((i) => `<label>P${i + 1} è <select data-rel="${i - 1}">${Object.entries(REL_NAME).map(([r, l]) => `<option value="${r}" ${(draft.rel?.[i - 1] || 'any') === r ? 'selected' : ''}>${l}${r === 'ally' || r === 'foe' ? ' di P1' : ''}</option>`).join('')}</select></label>`).join('')}
+          <label>Solo dal giorno <input type="number" data-num="minDay" min="0" max="30" value="${draft.minDay || 0}"></label>
+        </div>
+        <label class="lbl">Solo in queste zone <small>(nessuna = ovunque)</small></label><div class="seg2 small">${KINDS.map((k) => `<button class="ghost" type="button" data-zk="${k}" aria-pressed="${!!draft.zk?.includes(k)}">${KIND_NAME[k]}</button>`).join('')}</div>
+        <label class="lbl">Solo in queste arene <small>(nessuna = tutte)</small></label><div class="seg2 small">${ARENAS.map((a) => `<button class="ghost" type="button" data-ar="${a.id}" aria-pressed="${!!draft.arena?.includes(a.id)}">${esc(a.name)}</button>`).join('')}</div>
+      </fieldset>
+      <fieldset class="advgrp"><legend>🎒 Oggetti</legend><p class="hint">Nel testo, «oggetto P1» è ciò che P1 doveva avere; «dono P1» è ciò che riceve qui.</p>
+        <div class="advgrid">
+          <label class="sw"><input type="checkbox" data-flag="use" ${draft.use ? 'checked' : ''} ${draft.need ? '' : 'disabled'}><span>P1 consuma ${draft.need ? `l'oggetto richiesto (${CAT_NAME[draft.need]})` : 'l\'oggetto richiesto <small>(scegli prima cosa deve avere)</small>'}</span></label>
+          ${P.map((i) => { const g = giveOf(i); return `<label>P${i + 1} riceve <select data-give="${i}"><option value="">— niente</option>${CATS.map((c) => `<option value="${c}" ${g?.[1] === c ? 'selected' : ''}>${CAT_NAME[c]}</option>`).join('')}</select>${g?.[1] === 'arma' ? ` <input data-givename="${i}" value="${esc(g[2] || '')}" placeholder="nome (facoltativo)" maxlength="40">` : ''}</label>`; }).join('')}
+        </div>
+      </fieldset>
+      <fieldset class="advgrp"><legend>✨ Cosa cambia dopo</legend>
+        <div class="advgrid">
+          <label class="sw"><input type="checkbox" data-flag="heal" ${draft.heal?.length ? 'checked' : ''}><span>P1 guarisce dalle ferite</span></label>
+          <label class="sw"><input type="checkbox" data-flag="eat" ${draft.eat ? 'checked' : ''}><span>Tutti mangiano (fame azzerata)</span></label>
+          ${n > 1 ? `<label class="sw"><input type="checkbox" data-flag="ally" ${draft.ally ? 'checked' : ''}><span>Formano un'alleanza</span></label>` : ''}
+          <label class="sw"><input type="checkbox" data-flag="leave" ${draft.leave?.length ? 'checked' : ''}><span>P1 lascia la sua alleanza</span></label>
+          ${n > 1 ? `<label class="sw"><input type="checkbox" data-flag="betray" ${draft.betray ? 'checked' : ''}><span>Tradimento (chi uccide era alleato di chi muore)</span></label>` : ''}
+          <label class="sw"><input type="checkbox" data-flag="flee" ${draft.flee ? 'checked' : ''}><span>P1 si sposta in una zona vicina</span></label>
+        </div>
+      </fieldset>
     </details>
     <div class="toolbar end"><button class="ghost" value="cancel" formnovalidate>Annulla (Esc)</button><button type="button" data-save ${v.errors.length ? 'disabled' : ''}>Salva (Invio)</button></div>
   </form>`;
@@ -351,16 +398,16 @@ function renderEditor() {
 // Aggiorna errori e anteprima senza ridisegnare la casella di testo (il cursore resta dov'è).
 function refreshEditor() {
   const e = built(), v = validateEvent(e);
-  $('#evprev', dlg).innerHTML = draft.text.trim() ? preview(e.t, undefined, e.give) : '<i class="hint">scrivi qualcosa…</i>';
+  $('#evprev', dlg).innerHTML = draft.text.trim() ? preview(e.t, undefined, e) : '<i class="hint">scrivi qualcosa…</i>';
   $('.everr', dlg).innerHTML = `${v.errors.map((x) => `<li class="bad">⛔ ${esc(x)}</li>`).join('')}${v.warnings.map((x) => `<li class="warn">⚠️ ${esc(x)}</li>`).join('')}`;
   $('[data-save]', dlg).disabled = !!v.errors.length;
 }
-function redraw() { const pos = $('#evt', dlg)?.selectionStart; draft.advOpen = $('.advanced', dlg)?.open; keepFocus(dlg, renderEditor); const t = $('#evt', dlg); if (pos != null) t.setSelectionRange(pos, pos); }
+function redraw() { const pos = $('#evt', dlg)?.selectionStart; draft.advOpen = $('.advanced', dlg)?.open; draft.guideOpen = $('.evguide', dlg)?.open; keepFocus(dlg, renderEditor); const t = $('#evt', dlg); if (pos != null) t.setSelectionRange(pos, pos); }
 
 function saveDraft() {
   const e = built();
   if (validateEvent(e).errors.length) return;
-  delete e.advOpen; delete e.orig;
+  delete e.advOpen; delete e.guideOpen; delete e.orig;
   const isNew = !e.id;
   if (isNew) e.id = `ev-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const note = mut((x) => { const i = x.events.findIndex((y) => y.id === e.id); if (i >= 0) x.events[i] = e; else x.events.unshift(e); });
@@ -387,10 +434,10 @@ dlg.addEventListener('change', (ev) => {
   if (d.flag) {
     if (d.flag === 'heal') draft.heal = t.checked ? [0] : [];
     else if (d.flag === 'leave') draft.leave = t.checked ? [0] : [];
-    else if (d.flag === 'use') draft.use = t.checked ? (draft.need || 'arma') : undefined;
+    else if (d.flag === 'use') draft.use = t.checked ? draft.need : undefined;
     else draft[d.flag] = t.checked;
   }
-  if (d.sel) { draft[d.sel] = t.value || undefined; if (d.sel === 'need' && draft.use) draft.use = t.value || (draft.w ? 'arma' : undefined); }
+  if (d.sel) { draft[d.sel] = t.value || undefined; if (d.sel === 'need' && draft.use) draft.use = t.value || undefined; }
   if (d.give) { const i = +d.give; draft.give = (draft.give || []).filter((g) => g[0] !== i); if (t.value) draft.give.push([i, t.value]); }
   if (d.rel) { draft.rel = draft.rel || []; draft.rel[+d.rel] = t.value; }
   if (d.kill || d.flag || d.sel || d.give || d.rel) redraw();

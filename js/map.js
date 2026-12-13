@@ -1,6 +1,6 @@
 // Mappa SVG dell'arena: terreno disegnato dalle zone, pericoli animati, segnalini dei tributi.
-import { DISTRICT_COLORS } from './data.js?v=15';
-import { EMBLEMS } from './emblems.js?v=15';
+import { DISTRICT_COLORS } from './data.js?v=16';
+import { EMBLEMS } from './emblems.js?v=16';
 
 const NS = 'http://www.w3.org/2000/svg';
 const W = 1000, H = 650, TOK = 17;

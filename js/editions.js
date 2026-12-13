@@ -1,7 +1,7 @@
 // Edizioni: nome, logo, nomi delle fasi, manopola dei pericoli ed eventi. Puro, senza DOM (testabile con node).
-import { BLOODBATH, DAY, NIGHT, FEAST } from './events.js?v=15';
-import { ARENAS } from './arenas.js?v=15';
-import { CLASSIC } from './classic.js?v=15';
+import { BLOODBATH, DAY, NIGHT, FEAST } from './events.js?v=16';
+import { ARENAS } from './arenas.js?v=16';
+import { CLASSIC } from './classic.js?v=16';
 
 export const PHASE_KEYS = ['reaping', 'bloodbath', 'day', 'night', 'fallen', 'feast', 'end'];
 export const DEFAULT_PHASES = { reaping: 'La Mietitura', bloodbath: 'Il bagno di sangue', day: 'Giorno {n}', night: 'Notte {n}', fallen: 'Colpi di cannone', feast: 'Il banchetto', end: 'Il finale' };
@@ -19,13 +19,17 @@ const HAZARD_KEYS = new Set(ARENAS.flatMap((a) => a.hazards.map((_, i) => `${a.i
 const newId = (p) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
 /* ---------- Testo leggibile ↔ formato interno ---------- */
-const WORDS = { a: 'o/a', i: 'gli/le', w: 'arma', g: 'oggetto', f: 'gruppo' };
+const WORDS = { a: 'o/a', i: 'gli/le', w: 'arma', g: 'dono', h: 'oggetto', f: 'gruppo' };
 const LETTERS = Object.fromEntries(Object.entries(WORDS).map(([k, v]) => [v, k]));
+// Forma libera {maschile/femminile Pn} → interno {maschile/femminile|n-1}; o/a e gli/le restano scorciatoie.
+const FREE = /\{([^{}/|]+)\/([^{}/|]+) P([1-4])\}/g;
 export function toReadable(t) {
-  return t.replace(/\{([aiwgf])(\d)\}/g, (_, c, i) => `{${WORDS[c]} P${+i + 1}}`).replace(/\{(\d)\}/g, (_, i) => `P${+i + 1}`).replace(/\{z\}/g, '{zona}');
+  return t.replace(/\{([aiwghf])(\d)\}/g, (_, c, i) => `{${WORDS[c]} P${+i + 1}}`).replace(/\{([^{}/|]+\/[^{}/|]+)\|(\d)\}/g, (_, w, i) => `{${w} P${+i + 1}}`)
+    .replace(/\{(\d)\}/g, (_, i) => `P${+i + 1}`).replace(/\{z\}/g, '{zona}');
 }
 export function toInternal(text) {
-  return text.replace(/\{(o\/a|gli\/le|arma|oggetto|gruppo) P([1-4])\}/g, (_, w, i) => `{${LETTERS[w]}${i - 1}}`)
+  return text.replace(/\{(o\/a|gli\/le|arma|dono|oggetto|gruppo) P([1-4])\}/g, (_, w, i) => `{${LETTERS[w]}${i - 1}}`)
+    .replace(FREE, (_, m, f, i) => `{${m}/${f}|${i - 1}}`)
     .replace(/\{zona\}/g, '{z}').replace(/(?<![A-Za-z])P([1-4])(?!\d)/g, (_, i) => `{${i - 1}}`);
 }
 
@@ -39,14 +43,18 @@ export function validateEvent(e) {
   if (!Number.isInteger(n) || n < 1 || n > 4) errors.push('Un evento coinvolge da 1 a 4 tributi.');
   if (!e.phases?.length) errors.push('Scegli almeno una fase.');
   for (const m of t.matchAll(/\{[^}]*\}/g)) {
-    const x = /^\{([aiwgf]?)(\d)\}$/.exec(m[0]);
+    const x = /^\{([aiwghf]?|[^{}/|]+\/[^{}/|]+\|)(\d)\}$/.exec(m[0]);
     if (m[0] === '{z}') continue;
     if (!x) { errors.push(`Segnaposto non riconosciuto: ${toReadable(m[0])}`); continue; }
     if (+x[2] >= n) errors.push(`P${+x[2] + 1} non esiste: l'evento coinvolge ${n} ${n === 1 ? 'tributo' : 'tributi'}.`);
   }
   if (/\bp[1-4]\b/.test(t)) errors.push('Scrivi i tributi con la P maiuscola: P1, P2…');
   for (const m of new Set(t.match(/(?<![A-Za-z])P(?:0|[5-9]|\d{2,})(?!\d)/g))) errors.push(`${m} non esiste: ${n === 1 ? "c'è solo P1" : `usa da P1 a P${n}`}.`);
-  for (const m of t.matchAll(/\{g(\d)\}/g)) if (!(e.give || []).some((g) => g[0] === +m[1])) errors.push(`«oggetto P${+m[1] + 1}» funziona solo se P${+m[1] + 1} riceve qualcosa (Opzioni avanzate).`);
+  for (const m of t.matchAll(/\{g(\d)\}/g)) if (!(e.give || []).some((g) => g[0] === +m[1])) errors.push(`«dono P${+m[1] + 1}» funziona solo se P${+m[1] + 1} riceve qualcosa (Oggetti).`);
+  for (const m of t.matchAll(/\{h(\d)\}/g)) {
+    if (+m[1] > 0) errors.push(`«oggetto P${+m[1] + 1}» non esiste: solo P1 può dover avere un oggetto.`);
+    else if (!e.need && !e.w) errors.push('«oggetto P1» funziona solo se P1 deve avere qualcosa (Quando può capitare).');
+  }
   if ((e.k || []).some((i) => (e.d || []).includes(i))) errors.push('Chi uccide non può anche morire.');
   if (e.betray && (!e.k?.length || !e.d?.length)) errors.push('Un tradimento ha bisogno di chi uccide e di chi muore.');
   if ((e.k || []).length && !(e.d || []).length) errors.push('C\'è chi uccide ma nessuno muore.');
